@@ -1,0 +1,17 @@
+{
+  "name": "recursive-factory",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Spec-driven AI development factory for Claude Code, installed as plain .claude/ and factory/ folders.",
+  "license": "MIT",
+  "bin": {
+    "factory": "factory/bin/factory.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

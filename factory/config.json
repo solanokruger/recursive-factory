@@ -1,0 +1,29 @@
+{
+  "name": "my-project",
+  "maxAttempts": 3,
+  "evidence": ".factory/evidence",
+  "areas": {
+    "backend": {
+      "paths": ["backend/"],
+      "stack": "describe the stack, e.g. .NET 10 Web API, xUnit",
+      "rules": "docs/backend-rules.md"
+    },
+    "frontend": {
+      "paths": ["frontend/"],
+      "stack": "describe the stack, e.g. Angular 20, Jest, Playwright",
+      "rules": "docs/frontend-rules.md"
+    }
+  },
+  "protected": ["factory/", ".claude/", ".github/workflows/", "**/*.env", "**/.env*"],
+  "app": {
+    "start": "command that starts the app",
+    "url": "http://localhost:4200",
+    "readyTimeoutSec": 120
+  },
+  "gates": {
+    "build": { "run": "command that builds everything" },
+    "test": { "run": "command that runs the unit tests" },
+    "lint": { "run": "command that lints, including the AAA test rule" },
+    "smoke": { "run": "npx playwright test --grep @smoke", "needsApp": true }
+  }
+}
