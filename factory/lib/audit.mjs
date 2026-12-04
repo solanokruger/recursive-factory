@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { frontmatter } from "./agents.mjs";
 
-const GATE = /(?:factory\.mjs|\bfactory)\s+(check|gates|scope|tasks|repro(?:\s+(?:lock|verify))?)\b|openspec(?:\.js)?\s+(validate)\b/;
+const GATE = /(?:factory\.mjs|\bfactory)\s+(check|gates|scope|tasks)\b|openspec(?:\.js)?\s+(validate)\b/;
 // Relative prices of the token types, used only to split a model's real cost between agents.
 const WEIGHT = { input: 1, output: 5, cacheRead: 0.1, cacheWrite5m: 1.25, cacheWrite1h: 2 };
 const MAX_TEXT = 20_000;
@@ -157,11 +157,9 @@ export function buildAudit(root, session) {
   };
 }
 
-// Where a run's report goes: .claude/work/<type>/<id>, from the factory branch it ran on.
+// Where a run's report goes: .claude/work/<type>/<id>, the branch it ran on.
+// feat/<issue>-<title> is feat/<issue>-<title>, fix/<issue>-<title> is fix/<issue>-<title>.
 export function runId(branch, sessionId) {
-  const bug = branch?.match(/^factory\/bug-(.+)$/);
-  if (bug) return { type: "bug", id: bug[1] };
-  const feat = branch?.match(/^factory\/feat-(.+)$/);
-  if (feat) return { type: "feature", id: feat[1] };
-  return { type: "session", id: sessionId.slice(0, 8) };
+  const m = branch?.match(/^(feat|fix)\/(.+)$/);
+  return m ? { type: m[1], id: m[2] } : { type: "session", id: sessionId.slice(0, 8) };
 }

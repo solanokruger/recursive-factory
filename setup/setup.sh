@@ -112,6 +112,10 @@ if [ "$SKIP_FACTORY" = 0 ]; then
   for p in .claude/skills/factory .claude/skills/specialist-workflow; do
     [ ! -e "$PROJECT/$p" ] || { rm -rf "${PROJECT:?}/$p"; echo "removed $p (replaced by dispatcher_agent and .claude/workflows/)"; }
   done
+  # The bug workflow no longer reproduces before the fix; the fix brings its own regression test.
+  for p in .claude/agents/bug-reproducer.md .claude/skills/bug-reproduction; do
+    [ ! -e "$PROJECT/$p" ] || { rm -rf "${PROJECT:?}/$p"; echo "removed $p (the bug workflow no longer has a reproduction step)"; }
+  done
   [ ! -f "$PROJECT/factory/report.css" ] || echo "note: factory/report.css is no longer used (the report carries its own styles) and can be deleted"
   # The factory's own machinery: always replaced, so a rerun updates it.
   for p in .claude/workflows .claude/skills/task-breakdown factory/bin factory/lib factory/RULES.md; do
@@ -183,5 +187,5 @@ In $PROJECT:
   claude                                    accept the trust prompt once, then run /pstack:setup-pstack
   claude --agent dispatcher_agent "setup"   fill factory/config.json and prove every gate
 Every factory run starts the same way: claude --agent dispatcher_agent "bug <report>" or "feature <request>".
-Each session's audit is written to .claude/work/<type>/<id>/report.html.
+Work runs on feat/<issue>-<title> or fix/<issue>-<title>; each session's audit is written to .claude/work/<branch>/report.html.
 EOF

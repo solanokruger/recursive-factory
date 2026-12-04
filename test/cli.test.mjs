@@ -251,62 +251,6 @@ describe("gates", () => {
   });
 });
 
-describe("repro", () => {
-  const buggy = {
-    "src.txt": "bug",
-    "repro.test.mjs": `import { readFileSync } from "node:fs"; if (readFileSync("src.txt", "utf8") === "bug") { console.log("expected fixed, got bug"); process.exit(1); }`,
-  };
-  const config = { gates: { test: { run: "node -v" } } };
-  const lockArgs = ["repro", "lock", "--test", "repro.test.mjs", "--run", "node repro.test.mjs"];
-
-  test("lock refuses a test that already passes", () => {
-    const dir = project(config, { ...buggy, "src.txt": "fixed" });
-    const r = factory(dir, ...lockArgs);
-    assert.equal(r.code, 1);
-    assert.match(r.out, /passes before the fix/);
-  });
-
-  test("fails before the fix, then passes after it", () => {
-    const dir = project(config, buggy);
-    const locked = factory(dir, ...lockArgs);
-    assert.equal(locked.code, 0, locked.out);
-    assert.match(locked.out, /expected fixed, got bug/);
-
-    const unfixed = factory(dir, "repro", "verify");
-    assert.equal(unfixed.code, 1);
-    assert.match(unfixed.out, /still fails/);
-
-    writeFileSync(join(dir, "src.txt"), "fixed");
-    assert.equal(factory(dir, "repro", "verify").code, 0);
-  });
-
-  test("the reproduction sees the evidence folder before and after the fix", () => {
-    const dir = project(config, {
-      "src.txt": "bug",
-      "shot.test.mjs": `import { readFileSync, writeFileSync } from "node:fs";
-        const state = readFileSync("src.txt", "utf8");
-        writeFileSync(process.env.FACTORY_EVIDENCE + "/" + (state === "bug" ? "before" : "after") + ".txt", state);
-        if (state === "bug") process.exit(1);`,
-    });
-    const evidence = ".factory/evidence/cancel-order";
-    assert.equal(factory(dir, "repro", "lock", "--test", "shot.test.mjs", "--run", "node shot.test.mjs", "--evidence", evidence).code, 0);
-    writeFileSync(join(dir, "src.txt"), "fixed");
-    assert.equal(factory(dir, "repro", "verify").code, 0);
-    assert.equal(readFileSync(join(dir, evidence, "before.txt"), "utf8"), "bug");
-    assert.equal(readFileSync(join(dir, evidence, "after.txt"), "utf8"), "fixed");
-  });
-
-  test("verify rejects a locked test that was edited", () => {
-    const dir = project(config, buggy);
-    assert.equal(factory(dir, ...lockArgs).code, 0);
-    writeFileSync(join(dir, "repro.test.mjs"), "process.exit(0);");
-    const r = factory(dir, "repro", "verify");
-    assert.equal(r.code, 1);
-    assert.match(r.out, /changed after lock/);
-    assert.equal(JSON.parse(readFileSync(join(dir, ".factory/repro.lock.json"), "utf8")).test, "repro.test.mjs");
-  });
-});
-
 describe("tasks", () => {
   const spec = `## ADDED Requirements
 
@@ -441,7 +385,7 @@ describe("report", () => {
   const at = (s) => new Date(Date.UTC(2026, 11, 3, 12, 0, s)).toISOString();
   const line = (o) => JSON.stringify(o);
   const usage = (input, output) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
-  const assistant = (s, id, model, content, u) => line({ type: "assistant", timestamp: at(s), gitBranch: "factory/bug-refund", effort: "high", message: { id, model, content, usage: u } });
+  const assistant = (s, id, model, content, u) => line({ type: "assistant", timestamp: at(s), gitBranch: "fix/42-refund-missing", effort: "high", message: { id, model, content, usage: u } });
   const result = (s, toolId, text, error = false) => line({ type: "user", timestamp: at(s), toolUseResult: {}, message: { content: [{ type: "tool_result", tool_use_id: toolId, content: text, is_error: error }] } });
 
   function session(dir) {
@@ -449,7 +393,7 @@ describe("report", () => {
     mkdirSync(join(tdir, "s1", "subagents"), { recursive: true });
     writeFileSync(join(tdir, "s1.jsonl"), [
       line({ type: "agent-setting", agentSetting: "dispatcher_agent", sessionId: "s1" }),
-      line({ type: "user", timestamp: at(0), sessionId: "s1", gitBranch: "factory/bug-refund", message: { content: "bug Refund missing <script>alert(1)</script>" } }),
+      line({ type: "user", timestamp: at(0), sessionId: "s1", gitBranch: "fix/42-refund-missing", message: { content: "bug Refund missing <script>alert(1)</script>" } }),
       assistant(2, "m1", "claude-opus-5-5", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "node factory/bin/factory.mjs gates" } }], usage(100, 50)),
       result(3, "t1", "FAIL build", true),
       assistant(40, "m2", "claude-opus-5-5", [{ type: "tool_use", id: "t2", name: "Agent", input: { subagent_type: "backend-specialist", description: "fix refund", prompt: "Fix the refund in area backend" } }], usage(100, 50)),
@@ -473,9 +417,9 @@ describe("report", () => {
     const dir = project({ gates: { build: { run: "node -v" } } });
     const r = factory(dir, "report", "--transcript", session(dir), "--json");
     assert.equal(r.code, 0, r.out);
-    assert.equal(json(r).file, join(dir, ".claude", "work", "bug", "refund", "report.html"));
+    assert.equal(json(r).file, join(dir, ".claude", "work", "fix", "42-refund-missing", "report.html"));
     const html = readFileSync(json(r).file, "utf8");
-    assert.match(html, /Factory audit · bug\/refund/);
+    assert.match(html, /Factory audit · fix\/42-refund-missing/);
     assert.match(html, /class="n entry">dispatcher_agent</);
     assert.match(html, /class="n subagent">backend-specialist</);
     assert.match(html, /<span class="i ok">✓<\/span> fix refund/);
@@ -499,7 +443,7 @@ describe("report", () => {
     const transcript = session(dir);
     const hook = (input) => spawnSync(process.execPath, [CLI, "report", "--hook"], { cwd: dir, input, encoding: "utf8" });
     assert.equal(hook(JSON.stringify({ session_id: "s1", transcript_path: transcript, cwd: dir })).status, 0);
-    assert.match(readFileSync(join(dir, ".claude", "work", "bug", "refund", "report.html"), "utf8"), /Draft PR ready\./);
+    assert.match(readFileSync(join(dir, ".claude", "work", "fix", "42-refund-missing", "report.html"), "utf8"), /Draft PR ready\./);
     const broken = hook("not json");
     assert.equal(broken.status, 0);
     assert.match(broken.stderr, /factory report:/);

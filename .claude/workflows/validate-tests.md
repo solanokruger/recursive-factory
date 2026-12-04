@@ -1,5 +1,5 @@
 ---
-description: Judges the tests in a change. Every scenario or bug has a test that would fail without the change, and each test asserts behavior, follows Arrange-Act-Assert, and is deterministic
+description: Judges the tests in a change. Every scenario, or the bug, has a test that would fail without the change, and each test asserts behavior, follows Arrange-Act-Assert, and is deterministic
 agent: sdd-test-validator
 model: sonnet
 effort: high
@@ -8,7 +8,7 @@ subtask: true
 
 # Workflow: Validate tests
 
-**Inputs from the dispatcher:** the base ref, and either the bug's locked reproduction (`.factory/repro.lock.json`) or the OpenSpec change name.
+**Inputs from the dispatcher:** the base ref, and either the bug report or the OpenSpec change name.
 
 ```mermaid
 flowchart TD
@@ -25,7 +25,7 @@ You judge against the test standards skill. You edit no files. Use Bash only for
 
 Run `git diff <base>` and read every changed or added test. Then check:
 
-1. **Coverage.** Every scenario in the change's `specs/`, or the reported bug, has at least one test that would fail without the change. Name any scenario with no test.
+1. **Coverage.** Every scenario in the change's `specs/` has at least one test that would fail without the change. For a bug, a regression test asserts the behavior the report expected and would fail without the fix. Name any scenario, or the bug, with no such test.
 2. **Behavior, not implementation.** Flag tests that assert private calls, internal structure, or a mock's call count as the main assertion.
 3. **Arrange-Act-Assert.** Flag tests with no assertion, an assertion that cannot fail, or more than one act.
 4. **Determinism.** Flag sleeps, real clocks, unseeded randomness, outside network calls, and order-dependent tests.

@@ -4,14 +4,13 @@ import { parseArgs } from "node:util";
 import { lintAgent, templateSkills } from "../lib/agents.mjs";
 import { CONFIG_FILE, ConfigError, findConfig, loadConfig } from "../lib/config.mjs";
 import { runGates } from "../lib/gates.mjs";
-import { lockRepro, verifyRepro } from "../lib/repro.mjs";
 import { writeReport } from "../lib/report.mjs";
 import { checkScope } from "../lib/scope.mjs";
 import { checkTasks } from "../lib/tasks.mjs";
 import { ENTRY, lintWorkflows } from "../lib/workflows.mjs";
 
 // The entry agent and the agents its workflows spawn, besides each area's specialist.
-const FLOW_AGENTS = [ENTRY, "bug-reproducer", "sdd-architect", "sdd-test-validator", "sdd-code-review"];
+const FLOW_AGENTS = [ENTRY, "sdd-architect", "sdd-test-validator", "sdd-code-review"];
 
 const USAGE = `node factory/bin/factory.mjs <command>
 
@@ -27,12 +26,8 @@ const USAGE = `node factory/bin/factory.mjs <command>
   report [--session <id> | --transcript <file>] [--type <t> --id <id>]
                                     write the audit of a Claude Code session to .claude/work/<type>/<id>/report.html:
                                     a 30-second timeline, and per agent its config, intake, prompts, gates, costs,
-                                    and outputs. Type and id come from the factory branch. --hook reads a hook event
+                                    and outputs. Type and id come from the branch: feat/<id> or fix/<id>. --hook reads a hook event
                                     on stdin and never fails
-  repro lock --test <file> --run <command> [--evidence <dir>]
-                                    run the reproduction; it must fail, then lock the test file by hash.
-                                    The test sees the evidence dir in FACTORY_EVIDENCE
-  repro verify                      the locked test is unchanged and now passes
 
   --config <path>                   <project>/factory/config.json to use (default: nearest one upward)
   --json                            print the result as JSON`;
@@ -87,16 +82,6 @@ function tasksReport({ ok, file, tasks, waves, scenarios, errors, warnings }) {
     ...warnings.map((w) => `  warn  ${w}`),
     ok ? "tasks: ok" : "tasks: FAILED",
   ].join("\n");
-}
-
-function reproReport(action) {
-  return (r) => {
-    const lines = [`repro ${action}: ${r.ok ? "ok" : "FAILED"}`];
-    if (r.reason) lines.push(`  ${r.reason}`);
-    if (r.lock) lines.push(`  test: ${r.lock.test}`, `  run:  ${r.lock.run}`);
-    if (r.run) lines.push(`  exit code: ${r.run.code}`, tail(r.run.output));
-    return lines.join("\n");
-  };
 }
 
 // Run by Claude Code's Stop, SubagentStop, and SessionEnd hooks with the event as JSON on stdin.
@@ -171,21 +156,6 @@ async function main(argv) {
     case "gates": {
       const result = await runGates(config, rest.length ? rest : undefined);
       print(values.json, result, gatesReport);
-      return result.ok ? 0 : 1;
-    }
-    case "repro": {
-      const [action] = rest;
-      let result;
-      if (action === "lock") {
-        if (!values.test || !values.run) { console.error("repro lock needs --test <file> and --run <command>"); return 2; }
-        result = await lockRepro(config.root, { test: values.test, run: values.run, evidence: values.evidence });
-      } else if (action === "verify") {
-        result = await verifyRepro(config.root);
-      } else {
-        console.error(`unknown repro action: ${action ?? "(none)"}\n\n${USAGE}`);
-        return 2;
-      }
-      print(values.json, result, reproReport(action));
       return result.ok ? 0 : 1;
     }
     default:

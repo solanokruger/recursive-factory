@@ -27,8 +27,8 @@ const tokensIn = (a) => Object.values(a.usage).reduce((s, u) => s + u.input + u.
 const tokensOut = (a) => Object.values(a.usage).reduce((s, u) => s + u.output, 0);
 
 // The status an agent reported on its last `status:` or `verdict:` line, else whether it finished.
-const GOOD = new Set(["done", "approve", "planned", "proposed", "reproduced", "success"]);
-const WARN = new Set(["blocked", "not-reproduced"]);
+const GOOD = new Set(["done", "approve", "planned", "proposed", "success"]);
+const WARN = new Set(["blocked"]);
 function status(a, ended) {
   const said = a.output.match(/^(?:status|verdict):\s*([\w-]+)/m)?.[1]?.toLowerCase();
   if (said) return { text: said, cls: GOOD.has(said) ? "ok" : WARN.has(said) ? "warn" : "bad" };

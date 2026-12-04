@@ -8,7 +8,7 @@ subtask: true
 
 # Workflow: Review code
 
-**Inputs from the dispatcher:** the base ref, and either the bug report with its locked reproduction, or the OpenSpec change name.
+**Inputs from the dispatcher:** the base ref, and either the bug report or the OpenSpec change name.
 
 ```mermaid
 flowchart TD

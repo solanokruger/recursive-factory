@@ -1,6 +1,6 @@
 ---
 name: test-standards
-description: How tests are written and judged in this factory, covering Arrange-Act-Assert, behavior-level assertions, determinism, and naming. Used by the bug reproducer, the specialists, and the test validator. Template, so adjust it to your team's rules.
+description: How tests are written and judged in this factory, covering Arrange-Act-Assert, behavior-level assertions, determinism, and naming. Used by the specialists and the test validator. Template, so adjust it to your team's rules.
 user-invocable: false
 ---
 

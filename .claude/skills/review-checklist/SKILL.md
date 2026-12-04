@@ -9,7 +9,7 @@ user-invocable: false
 
 # Review checklist
 
-The gates already proved build, tests, lint, scope, and the reproduction. Judge only what a reader can.
+The gates already proved build, tests, lint, and scope. Judge only what a reader can.
 
 ## Blocking
 
