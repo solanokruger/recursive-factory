@@ -3,7 +3,7 @@
 A spec-driven development factory for Claude Code. It runs two flows on any project:
 
 - **Bug**: reproduce with a failing test, lock that test, fix inside one area, pass every gate, validate the tests, review, and open a draft PR with before-and-after evidence.
-- **Feature**: propose an OpenSpec change, wait for a developer's approval, plan a contract and per-area tasks, wait for a second approval, build the tasks in parallel worktrees, pass every gate, validate, review, and open a draft PR.
+- **Feature**: propose an OpenSpec change, wait for a developer's approval, plan a contract and atomic tasks grouped by layer, wait for a second approval, build the tasks in parallel waves of worktrees, pass every gate, validate, review, and open a draft PR.
 
 It installs as plain files, `.claude/` and `factory/`, with no plugin. Everything checkable is checked by a Node script, and a developer approves every stage that matters and merges every PR. [DESIGN.md](DESIGN.md) explains how it works and why. [factory/RULES.md](factory/RULES.md) lists each rule and what enforces it.
 
@@ -13,8 +13,8 @@ It installs as plain files, `.claude/` and `factory/`, with no plugin. Everythin
 .claude/skills/factory/SKILL.md     /factory setup | bug | feature, the orchestrator
 .claude/skills/factory/flows/       one file per flow
 .claude/agents/                     six agents, each with its model, effort, tools, and skills
-.claude/skills/<name>/              specialist-workflow + six convention templates
-factory/bin/factory.mjs             check, gates, scope, repro (Node 22+, no dependencies)
+.claude/skills/<name>/              specialist-workflow, task-breakdown, and six convention templates
+factory/bin/factory.mjs             check, gates, scope, tasks, repro (Node 22+, no dependencies)
 factory/config.json                 the only project-specific file
 factory/RULES.md                    rules and developer approval points
 ```
@@ -38,7 +38,7 @@ It installs three things into the project. Rerunning it is safe.
 
 pstack and OpenSpec are downloaded during setup and never stored in this repository. The project's settings record pstack's marketplace as `github: cursor/plugins`, so a clone or a CI runner installs the same plugin.
 
-A rerun always updates the factory's machinery: the `factory` skill, `specialist-workflow`, the CLI, and the rules. It keeps what is yours: the agents, the convention skills, and `factory/config.json`. To take the factory's new version of one of those, delete it and rerun. A project set up by an older version is migrated: its local `.pstack/` plugin and the old factory plugin are removed from its settings.
+A rerun always updates the factory's machinery: the `factory` skill, `specialist-workflow`, `task-breakdown`, the CLI, and the rules. It keeps what is yours: the agents, the convention skills, and `factory/config.json`. To take the factory's new version of one of those, delete it and rerun. A project set up by an older version is migrated: its local `.pstack/` plugin and the old factory plugin are removed from its settings.
 
 Commit `.claude/` and `factory/` with the project, so teammates and CI get the factory on clone.
 
@@ -86,7 +86,7 @@ Otherwise it ends with a draft PR.
 in full; a shipped order cannot be cancelled and the button is hidden.
 ```
 
-The flow stops twice for your approval: after the OpenSpec proposal, and after the plan (contract and tasks). In a headless run it prints the resume command:
+The flow stops twice for your approval: after the OpenSpec proposal, and after the plan (contract, tasks, and build waves). In a headless run it prints the resume command:
 
 ```
 /factory feature --approved cancel-order
@@ -115,7 +115,7 @@ Each agent declares its model and effort, preloads its skills, and gets only the
 | `bug-reproducer` | opus | high | `bug-reproduction`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
 | `backend-specialist` | opus | high | `specialist-workflow`, `backend-conventions`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
 | `frontend-specialist` | opus | high | `specialist-workflow`, `frontend-conventions`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
-| `sdd-architect` | opus | xhigh | `contract-design`; invokes `openspec-propose`; reads pstack's `architect` | Read, Grep, Glob, Write, Edit, Bash, Skill |
+| `sdd-architect` | opus | xhigh | `contract-design`, `task-breakdown`; invokes `openspec-propose`; reads pstack's `architect` | Read, Grep, Glob, Write, Edit, Bash, Skill |
 | `sdd-test-validator` | sonnet | high | `test-standards` | Read, Grep, Glob, Bash (read-only) |
 | `sdd-code-review` | opus | high | `review-checklist`, `backend-conventions`, `frontend-conventions` | Read, Grep, Glob, Bash (read-only) |
 
@@ -131,6 +131,7 @@ An area other than `backend` and `frontend` needs its own agent in `.claude/agen
 | --- | --- | --- |
 | `factory` | Orchestrator, invoked by you | You |
 | `specialist-workflow` | Factory procedure | Both specialists |
+| `task-breakdown` | Factory procedure, checked by `factory tasks` | `sdd-architect` |
 | `backend-conventions` | **Template** | `backend-specialist`, `sdd-code-review` |
 | `frontend-conventions` | **Template** | `frontend-specialist`, `sdd-code-review` |
 | `test-standards` | **Template** (working default) | `bug-reproducer`, both specialists, `sdd-test-validator` |
@@ -150,6 +151,8 @@ node factory/bin/factory.mjs gates [name...]
                                        run gates in order; stop at the first failure
 node factory/bin/factory.mjs scope --base <ref> [--area <name>...]
                                        changed files stay inside the areas, and none is protected
+node factory/bin/factory.mjs tasks <change>
+                                       the change's tasks.md follows task-breakdown; prints the build waves
 node factory/bin/factory.mjs repro lock --test <file> --run <cmd> [--evidence <dir>]
                                        the test must fail now; lock it by SHA-256
 node factory/bin/factory.mjs repro verify
@@ -157,6 +160,32 @@ node factory/bin/factory.mjs repro verify
 ```
 
 The reproduction test sees the evidence folder in `FACTORY_EVIDENCE`, so it can save `before.png` and `after.png`.
+
+### Feature tasks
+
+In plan mode the architect splits the change by the `task-breakdown` skill. It walks the layers in order (schema, domain, data access, use cases, integrations, orchestration, UI, end to end) and slices each into atomic tasks of 1 to 3 files that pass INVEST. Each task carries its tests, files, dependencies, acceptance criteria, and verify command:
+
+```markdown
+## 2. Domain
+
+- [ ] 2.1 [backend] Order can be cancelled until it ships
+  - Description: Add Order.Cancel(). A paid order becomes Refunded; a shipped order is refused.
+  - Files: `backend/src/Orders/Order.cs`, `backend/tests/Orders/OrderCancelTests.cs`
+  - Depends on: 1.1
+  - Scenarios: Cancel a paid order; Cancel a shipped order
+  - Acceptance:
+    - A paid order ends Refunded with one refund recorded
+    - A shipped order throws OrderAlreadyShipped and is unchanged
+  - Verify: `dotnet test backend/tests --filter OrderCancelTests`
+```
+
+`factory tasks <change>` turns `Depends on` into build waves. It fails on:
+- a missing field, or an unknown area;
+- a file outside its area, a protected file, or more than 5 files in one task;
+- a dependency cycle, or two tasks that share a file without depending on each other;
+- a scenario no task names, a scenario no spec defines, or an orphan task.
+
+It warns above 3 files per task and above 15 tasks. The architect lists a breaking migration (expand, then contract) and a phase 2 split for your approval at A2.
 
 ## factory/config.json
 
@@ -200,4 +229,4 @@ The agent files in `.claude/agents/` use Claude Code's frontmatter (`model`, `ef
 npm test
 ```
 
-The tests copy the shipped `.claude/` into throwaway projects and git repositories, and drive the CLI against them. They cover config and agent validation, gates, the app lifecycle, the scope gate, and the reproduction lock.
+The tests copy the shipped `.claude/` into throwaway projects and git repositories, and drive the CLI against them. They cover config and agent validation, gates, the app lifecycle, the scope gate, the task breakdown check, and the reproduction lock.

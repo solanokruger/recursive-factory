@@ -1,6 +1,6 @@
 # Design
 
-How recursive-factory works, and why it is built this way. It is small enough to read in one sitting. It has one entry skill with three flows, six agents, seven skills, one Node script with no dependencies, and one config file.
+How recursive-factory works, and why it is built this way. It is small enough to read in one sitting. It has one entry skill with three flows, six agents, eight skills, one Node script with no dependencies, and one config file.
 
 ## The idea
 
@@ -19,8 +19,8 @@ Every flow leaves files behind: a locked reproduction, an OpenSpec change, and a
 | Entry | `.claude/skills/factory/SKILL.md` | `/factory setup`, `/factory bug`, `/factory feature`. The session that runs it is the orchestrator. It spawns agents, runs the checks itself, and stops for approvals. It writes no code |
 | Flows | `.claude/skills/factory/flows/*.md` | One file per flow, read only when that flow runs |
 | Agents | `.claude/agents/*.md` | One file per role. Each declares its model, effort, tools, and preloaded skills |
-| Skills | `.claude/skills/<name>/SKILL.md` | What the agents know. `specialist-workflow` is the factory's procedure. The other six are templates for the project's conventions |
-| Spine | `factory/bin/factory.mjs` | Deterministic: `check`, `gates`, `scope`, `repro`. Node 22+, no dependencies |
+| Skills | `.claude/skills/<name>/SKILL.md` | What the agents know. `specialist-workflow` and `task-breakdown` are the factory's procedures. The other six are templates for the project's conventions |
+| Spine | `factory/bin/factory.mjs` | Deterministic: `check`, `gates`, `scope`, `tasks`, `repro`. Node 22+, no dependencies |
 | Config | `factory/config.json` | The only project-specific file: areas, gates, app, protected paths, `maxAttempts` |
 | Rules | `factory/RULES.md` | Every rule, what enforces it, and every point where a developer approves |
 | Specs | `openspec/changes/<change>/` | A feature's proposal, specs, design with the contract, and tasks |
@@ -45,10 +45,11 @@ feature
   sdd-architect, propose      → openspec-propose + pstack architect → openspec/changes/<change>,
                                  validated --strict, open questions listed
   A1 developer                → approves the proposal
-  sdd-architect, plan         → pstack architect: two shapes, pick one → contract in design.md,
-                                 [area] tasks, order
-  A2 developer                → approves the plan
-  area specialists (opus)     → one per task, parallel worktrees, scope per wave
+  sdd-architect, plan         → pstack architect: two shapes, pick one → contract in design.md;
+                                 task-breakdown: atomic tasks by layer → factory tasks → waves
+  A2 developer                → approves the plan, its waves, and any decision points
+  area specialists (opus)     → one per task, a wave at a time in parallel worktrees,
+                                 verify command + scope per wave
   scope + gates + validator + review → same loop as the bug flow
   evidence + draft PR         → developer merges, then archives the change
 ```
@@ -77,7 +78,12 @@ feature
 
 **The reproduction comes first, then is locked.** `repro lock` refuses a test that already passes. `repro verify` refuses a test that changed after the lock. A fix can't win by weakening its own test.
 
-**Areas own paths.** Each area in `factory/config.json` owns folders, and its specialist changes nothing else (`scope --area`). The architect splits a feature into tasks that never share a file, so they build in parallel worktrees. A merge conflict means the plan was wrong, and the flow stops.
+**Areas own paths.** Each area in `factory/config.json` owns folders, and its specialist changes nothing else (`scope --area`). A merge conflict means the plan was wrong, and the flow stops.
+
+**Tasks are tickets, and code checks their graph.** The architect slices a feature by layer into atomic tasks of 1 to 3 files that pass INVEST. The layers are schema, domain, data access, use cases, integrations, orchestration, UI, and end to end. Each task lists its files, dependencies, acceptance criteria, and verify command, so it reads as an issue.
+- `Depends on` is the only ordering, so no separate order can drift out of sync.
+- `factory tasks` turns the dependencies into build waves. It fails the plan on a cycle, an orphan, an uncovered scenario, or two unordered tasks that share a file, because each would break a parallel build.
+- The fields sit indented under OpenSpec's checkbox lines, so OpenSpec still counts and ticks the tasks.
 
 **The factory can't edit what judges it.** `factory/` and `.claude/` are protected by default. A branch that touches them fails `scope`, so no change can rewrite the gates, the rules, or the agents.
 
@@ -117,5 +123,6 @@ Two parts of pstack's architect are out of reach from a subagent: running an are
 | Feature specs in `specs/` | OpenSpec changes with two approvals | A standard format with a deterministic validator |
 | pstack rewritten into `.pstack/` by an adapter in this repository | The official build installed from GitHub (`pstack@cursor-plugins`) | Upstream ships a Claude Code build now, so there is nothing to maintain |
 | The orchestrator ran `openspec-propose` | `sdd-architect` runs it, guided by pstack's `architect` skill | One agent owns the whole design, from the proposal to the contract |
+| One `[area]` line per task and an `## Order` section | Tasks by layer with files, dependencies, acceptance, and verify, checked by `factory tasks` | Atomic tasks a specialist can finish and prove alone, and an order that code can check |
 
 The layout and the shape of this document follow [zazencodes' software-factory-claude-code-v2](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code-v2).

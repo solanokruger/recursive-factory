@@ -11,8 +11,8 @@ const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const agentsDir = (root) => join(root, ".claude", "agents");
 const skillsDir = (root) => join(root, ".claude", "skills");
 
-// The subset of YAML the factory's agent files use: `key: value` and `key:` followed by `  - item` lines.
-function frontmatter(text) {
+// The subset of YAML the factory's agent and workflow files use: `key: value` and `key:` followed by `  - item` lines.
+export function frontmatter(text) {
   const block = text.replaceAll("\r\n", "\n").match(/^---\n([\s\S]*?)\n---/)?.[1];
   if (block === undefined) return null;
   const fields = {};
@@ -45,7 +45,7 @@ export function lintAgent(root, name) {
   for (const skill of [fields.skills ?? []].flat()) {
     if (!existsSync(join(skillsDir(root), skill, "SKILL.md"))) problems.push(`skill "${skill}" not found in .claude/skills/`);
   }
-  return { name, file, model: fields.model, effort: fields.effort ?? null, skills: [fields.skills ?? []].flat(), problems };
+  return { name, file, model: fields.model, effort: fields.effort ?? null, tools: fields.tools ?? null, skills: [fields.skills ?? []].flat(), problems };
 }
 
 export function listAgents(root) {

@@ -56,7 +56,10 @@ describe("check", () => {
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /area backend\s+backend-specialist\s+opus high/);
     assert.match(r.out, /area frontend\s+frontend-specialist\s+opus high/);
+    assert.match(r.out, /entry\s+dispatcher_agent\s+opus high/);
     assert.match(r.out, /flow\s+sdd-architect\s+opus xhigh/);
+    assert.match(r.out, /workflow feature\s+dispatcher_agent\s+opus high/);
+    assert.match(r.out, /workflow implement\s+area\s+each area's agent/);
     assert.match(r.out, /flow\s+sdd-test-validator\s+sonnet high/);
     assert.match(r.out, /warn skill backend-conventions is still the shipped template/);
   });
@@ -68,10 +71,48 @@ describe("check", () => {
     assert.match(r.out, /no agent file \.claude\/agents\/mobile-specialist\.md/);
   });
 
-  test("accepts an area agent the project defines", () => {
+  test("accepts an area agent the project defines, once the dispatcher may spawn it", () => {
     const dir = project({ areas: { mobile: { paths: ["app/"], stack: "flutter", agent: "mobile-dev" } }, gates: { build: { run: "node -v" } } });
     writeAgent(dir, "mobile-dev", "name: mobile-dev\ndescription: Mobile work.\nmodel: sonnet\nskills:\n  - test-standards");
-    assert.equal(factory(dir, "check").code, 0);
+    const r = factory(dir, "check");
+    assert.equal(r.code, 2);
+    assert.match(r.out, /dispatcher_agent cannot spawn mobile-dev; add them to Agent\(\.\.\.\)/);
+
+    const file = join(dir, ".claude", "agents", "dispatcher_agent.md");
+    writeFileSync(file, readFileSync(file, "utf8").replace("sdd-code-review)", "sdd-code-review, mobile-dev)"));
+    const fixed = factory(dir, "check");
+    assert.equal(fixed.code, 0, fixed.out);
+  });
+
+  test("fails when a workflow's model drifts from its agent's", () => {
+    const dir = project({ gates: { build: { run: "node -v" } } });
+    const file = join(dir, ".claude", "agents", "sdd-test-validator.md");
+    writeFileSync(file, readFileSync(file, "utf8").replace("model: sonnet", "model: opus"));
+    const r = factory(dir, "check");
+    assert.equal(r.code, 2);
+    assert.match(r.out, /workflow validate-tests[\s\S]*model "sonnet" differs from sdd-test-validator's "opus"/);
+  });
+
+  test("fails on a broken workflow: unknown key, no diagram, wrong subtask, missing agent", () => {
+    const dir = project({ gates: { build: { run: "node -v" } } });
+    const workflows = join(dir, ".claude", "workflows");
+    writeFileSync(join(workflows, "extra.md"), "---\ndescription: x\nagent: sdd-code-review\nmodel: opus\neffort: high\nsubtask: false\nglobs: x\n---\n\nNo diagram.\n");
+    writeFileSync(join(workflows, "ghost.md"), "---\ndescription: x\nagent: ghost\nsubtask: true\n---\n\n```mermaid\nflowchart TD\n```\n");
+    const r = factory(dir, "check");
+    assert.equal(r.code, 2);
+    assert.match(r.out, /unknown frontmatter key "globs"/);
+    assert.match(r.out, /no mermaid diagram/);
+    assert.match(r.out, /subtask must be true/);
+    assert.match(r.out, /agent "ghost" has no file/);
+  });
+
+  test("fails when an agent points to a missing workflow, or an agent has no workflow", () => {
+    const dir = project({ gates: { build: { run: "node -v" } } });
+    rmSync(join(dir, ".claude", "workflows", "review-code.md"));
+    const r = factory(dir, "check");
+    assert.equal(r.code, 2);
+    assert.match(r.out, /\.claude\/agents\/sdd-code-review\.md points to \.claude\/workflows\/review-code\.md, which does not exist/);
+    assert.match(r.out, /no workflow in \.claude\/workflows\/ runs sdd-code-review/);
   });
 
   test("fails on agent frontmatter Claude Code would silently ignore or reject", () => {
@@ -263,5 +304,204 @@ describe("repro", () => {
     assert.equal(r.code, 1);
     assert.match(r.out, /changed after lock/);
     assert.equal(JSON.parse(readFileSync(join(dir, ".factory/repro.lock.json"), "utf8")).test, "repro.test.mjs");
+  });
+});
+
+describe("tasks", () => {
+  const spec = `## ADDED Requirements
+
+### Requirement: Cancel an order
+#### Scenario: Cancel a paid order
+- **WHEN** a customer cancels a paid order
+- **THEN** it is refunded
+
+#### Scenario: Cancel a shipped order
+- **WHEN** a customer cancels a shipped order
+- **THEN** it is refused
+`;
+  const task = (id, area, title, { files, deps = "none", scenarios, verify = "`npm test`" }) =>
+    [
+      `- [ ] ${id} [${area}] ${title}`,
+      `  - Description: ${title}.`,
+      `  - Files: ${files}`,
+      `  - Depends on: ${deps}`,
+      ...(scenarios ? [`  - Scenarios: ${scenarios}`] : []),
+      "  - Acceptance:",
+      "    - it works",
+      `  - Verify: ${verify}`,
+    ].join("\n");
+  const good = [
+    "# Tasks", "", "## 1. Domain", "",
+    task("1.1", "backend", "Order can be cancelled", { files: "`api/Order.cs`, `api/OrderTests.cs`" }),
+    "", "## 2. Orchestration", "",
+    task("2.1", "backend", "Cancel endpoint", { files: "`api/Cancel.cs`, `api/CancelTests.cs`", deps: "1.1", scenarios: "Cancel a paid order; Cancel a shipped order" }),
+    "", "## 3. UI", "",
+    task("3.1", "frontend", "Cancel button", { files: "`web/cancel.ts`", deps: "none", scenarios: "Cancel a paid order" }),
+  ].join("\n");
+
+  function change(tasks) {
+    const dir = project({ areas: { backend: { paths: ["api/"], stack: "x" }, frontend: { paths: ["web/"], stack: "y" } }, gates: { build: { run: "node -v" } } });
+    const c = join(dir, "openspec", "changes", "cancel-order");
+    mkdirSync(join(c, "specs", "orders"), { recursive: true });
+    writeFileSync(join(c, "specs", "orders", "spec.md"), spec);
+    writeFileSync(join(c, "tasks.md"), tasks);
+    return dir;
+  }
+
+  test("a well-formed breakdown passes and prints its build waves", () => {
+    const r = factory(change(good), "tasks", "cancel-order", "--json");
+    assert.equal(r.code, 0, r.out);
+    const out = json(r);
+    assert.deepEqual(out.waves, [["1.1", "3.1"], ["2.1"]]);
+    assert.deepEqual(out.tasks[1].scenarios, ["Cancel a paid order", "Cancel a shipped order"]);
+    assert.deepEqual(out.tasks[0].files, ["api/Order.cs", "api/OrderTests.cs"]);
+    assert.equal(out.tasks[0].verify, "npm test");
+  });
+
+  test("a proposal's plain task lines fail, so the flow knows the plan is not done", () => {
+    const r = factory(change("## 1. Backend\n- [ ] 1.1 Add the endpoint\n"), "tasks", "cancel-order");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /line 2: not a task line/);
+  });
+
+  test("missing fields, unknown areas, and files outside the area fail", () => {
+    const tasks = [
+      "- [ ] 1.1 [backend] No verify", "  - Description: x.", "  - Files: `api/a.cs`", "  - Depends on: none", "  - Scenarios: Cancel a paid order; Cancel a shipped order", "  - Acceptance:", "    - x",
+      task("1.2", "mobile", "Unknown area", { files: "`app/x.dart`", deps: "1.1" }),
+      task("1.3", "backend", "Wrong folder", { files: "`web/x.ts`, `factory/config.json`", deps: "1.1" }),
+      "  - Verfiy: typo",
+    ].join("\n");
+    const r = factory(change(tasks), "tasks", "cancel-order");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /task 1\.1 is missing verify/);
+    assert.match(r.out, /task 1\.2 names unknown area \[mobile\]/);
+    assert.match(r.out, /task 1\.3 changes web\/x\.ts, outside area backend/);
+    assert.match(r.out, /task 1\.3 changes protected path factory\/config\.json/);
+    assert.match(r.out, /task 1\.3 has an unknown field "Verfiy"/);
+  });
+
+  test("more than five files fails, more than three warns", () => {
+    const files = (n) => Array.from({ length: n }, (_, i) => `\`api/f${i}.cs\``).join(", ");
+    const both = "Cancel a paid order; Cancel a shipped order";
+    const warn = factory(change(task("1.1", "backend", "Four", { files: files(4), scenarios: both })), "tasks", "cancel-order");
+    assert.equal(warn.code, 0, warn.out);
+    assert.match(warn.out, /warn\s+line 1: task 1\.1 touches 4 files; aim for 3/);
+    const fail = factory(change(task("1.1", "backend", "Six", { files: files(6), scenarios: both })), "tasks", "cancel-order");
+    assert.equal(fail.code, 1);
+    assert.match(fail.out, /touches 6 files, more than 5; split/);
+  });
+
+  test("cycles, unknown dependencies, and unordered tasks sharing a file fail", () => {
+    const both = "Cancel a paid order; Cancel a shipped order";
+    const cyclic = [
+      task("1.1", "backend", "A", { files: "`api/a.cs`", deps: "1.2", scenarios: both }),
+      task("1.2", "backend", "B", { files: "`api/b.cs`", deps: "1.1, 9.9" }),
+    ].join("\n");
+    const r = factory(change(cyclic), "tasks", "cancel-order");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /task 1\.2 depends on unknown task 9\.9/);
+    assert.match(r.out, /dependency cycle among tasks 1\.1, 1\.2/);
+
+    const shared = [
+      task("1.1", "backend", "A", { files: "`api/a.cs`", scenarios: both }),
+      task("1.2", "backend", "B", { files: "`api/a.cs`", scenarios: both }),
+    ].join("\n");
+    const s = factory(change(shared), "tasks", "cancel-order");
+    assert.equal(s.code, 1);
+    assert.match(s.out, /tasks 1\.1 and 1\.2 both change api\/a\.cs but neither depends on the other/);
+
+    const ordered = [
+      task("1.1", "backend", "A", { files: "`api/a.cs`" }),
+      task("1.2", "backend", "B", { files: "`api/b.cs`", deps: "1.1" }),
+      task("1.3", "backend", "C", { files: "`api/a.cs`", deps: "1.2", scenarios: both }),
+    ].join("\n");
+    assert.equal(factory(change(ordered), "tasks", "cancel-order").code, 0);
+  });
+
+  test("uncovered scenarios, unknown scenarios, and orphan tasks fail", () => {
+    const tasks = [
+      task("1.1", "backend", "Endpoint", { files: "`api/a.cs`", scenarios: "Cancel a paid order; Refund twice" }),
+      task("1.2", "backend", "Unused helper", { files: "`api/h.cs`" }),
+    ].join("\n");
+    const r = factory(change(tasks), "tasks", "cancel-order");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /task 1\.1 names scenario "Refund twice", which no spec defines/);
+    assert.match(r.out, /scenario "Cancel a shipped order" is named by no task/);
+    assert.match(r.out, /task 1\.2 is an orphan/);
+  });
+
+  test("rejects a change name that leaves openspec/changes", () => {
+    const r = factory(change(good), "tasks", "../../factory");
+    assert.equal(r.code, 2);
+    assert.match(r.out, /invalid change name/);
+  });
+});
+
+describe("report", () => {
+  const at = (s) => new Date(Date.UTC(2026, 11, 3, 12, 0, s)).toISOString();
+  const line = (o) => JSON.stringify(o);
+  const usage = (input, output) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
+  const assistant = (s, id, model, content, u) => line({ type: "assistant", timestamp: at(s), gitBranch: "factory/bug-refund", effort: "high", message: { id, model, content, usage: u } });
+  const result = (s, toolId, text, error = false) => line({ type: "user", timestamp: at(s), toolUseResult: {}, message: { content: [{ type: "tool_result", tool_use_id: toolId, content: text, is_error: error }] } });
+
+  function session(dir) {
+    const tdir = join(dir, "transcripts");
+    mkdirSync(join(tdir, "s1", "subagents"), { recursive: true });
+    writeFileSync(join(tdir, "s1.jsonl"), [
+      line({ type: "agent-setting", agentSetting: "dispatcher_agent", sessionId: "s1" }),
+      line({ type: "user", timestamp: at(0), sessionId: "s1", gitBranch: "factory/bug-refund", message: { content: "bug Refund missing <script>alert(1)</script>" } }),
+      assistant(2, "m1", "claude-opus-5-5", [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "node factory/bin/factory.mjs gates" } }], usage(100, 50)),
+      result(3, "t1", "FAIL build", true),
+      assistant(40, "m2", "claude-opus-5-5", [{ type: "tool_use", id: "t2", name: "Agent", input: { subagent_type: "backend-specialist", description: "fix refund", prompt: "Fix the refund in area backend" } }], usage(100, 50)),
+      result(41, "t2", "launched"),
+      assistant(95, "m3", "claude-opus-5-5", [{ type: "text", text: "Draft PR ready." }], usage(100, 50)),
+      line({ type: "cost-state", sessionId: "s1", totalCostUSD: 1.2, totalLinesAdded: 3, totalLinesRemoved: 1, modelUsage: { "claude-opus-5-5": { costUSD: 1.2 } } }),
+    ].join("\n"));
+    writeFileSync(join(tdir, "s1", "subagents", "agent-a1.meta.json"), JSON.stringify({ agentType: "backend-specialist", toolUseId: "t2" }));
+    writeFileSync(join(tdir, "s1", "subagents", "agent-a1.jsonl"), [
+      line({ type: "user", timestamp: at(41), message: { content: "Fix the refund in area backend" } }),
+      assistant(50, "n1", "claude-opus-5-5", [{ type: "tool_use", id: "e1", name: "Edit", input: { file_path: "api/refund.cs", old_string: "return;", new_string: "Refund(order);" } }], usage(300, 150)),
+      result(51, "e1", "ok"),
+      assistant(60, "n2", "claude-opus-5-5", [{ type: "tool_use", id: "g1", name: "Bash", input: { command: "node factory/bin/factory.mjs gates" } }], usage(300, 150)),
+      result(70, "g1", "gates: ok"),
+      assistant(72, "n3", "claude-opus-5-5", [{ type: "text", text: "status: done" }], usage(300, 150)),
+    ].join("\n"));
+    return join(tdir, "s1.jsonl");
+  }
+
+  test("writes the run's audit under .claude/work/<type>/<id> with agents, 30-second slots, gates, costs, and edits", () => {
+    const dir = project({ gates: { build: { run: "node -v" } } });
+    const r = factory(dir, "report", "--transcript", session(dir), "--json");
+    assert.equal(r.code, 0, r.out);
+    assert.equal(json(r).file, join(dir, ".claude", "work", "bug", "refund", "report.html"));
+    const html = readFileSync(json(r).file, "utf8");
+    assert.match(html, /Factory audit · bug\/refund/);
+    assert.match(html, /class="n entry">dispatcher_agent</);
+    assert.match(html, /class="n subagent">backend-specialist</);
+    assert.match(html, /<span class="i ok">✓<\/span> fix refund/);
+    assert.match(html, /<span class="st ok">✓ done<\/span>/);
+    assert.match(html, /\+30s – \+1m/);
+    assert.match(html, /\+1m – \+1m30s/);
+    assert.match(html, /<small>gates<\/small>1\/2/);
+    assert.match(html, /\$1\.20/);
+    // 3 dispatcher calls of 100 in + 50 out, 3 specialist calls of 300 + 150: the specialist carries 3/4 of the cost.
+    assert.match(html, /\$0\.3000/);
+    assert.match(html, /\$0\.9000/);
+    assert.match(html, /<tr class="diff-del">.*- return;/);
+    assert.match(html, /<tr class="diff-add">.*\+ Refund\(order\);/);
+    assert.match(html, /Fix the refund in area backend/);
+    assert.doesNotMatch(html, /<script>alert/);
+    assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  });
+
+  test("the hook writes the report from the event on stdin, and never fails", () => {
+    const dir = project({ gates: { build: { run: "node -v" } } });
+    const transcript = session(dir);
+    const hook = (input) => spawnSync(process.execPath, [CLI, "report", "--hook"], { cwd: dir, input, encoding: "utf8" });
+    assert.equal(hook(JSON.stringify({ session_id: "s1", transcript_path: transcript, cwd: dir })).status, 0);
+    assert.match(readFileSync(join(dir, ".claude", "work", "bug", "refund", "report.html"), "utf8"), /Draft PR ready\./);
+    const broken = hook("not json");
+    assert.equal(broken.status, 0);
+    assert.match(broken.stderr, /factory report:/);
   });
 });

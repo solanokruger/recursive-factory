@@ -9,7 +9,7 @@ The factory stops and waits for a developer at these points. Nothing after a sto
 | # | Flow | When | What the developer does |
 | --- | --- | --- | --- |
 | A1 | feature | After the OpenSpec proposal | Approves or adjusts the proposal and its scenarios. No plan before this |
-| A2 | feature | After the plan | Approves or adjusts the contract and the per-area tasks. No code before this |
+| A2 | feature | After the plan | Approves or adjusts the contract, the tasks, their build waves, and each decision point the architect listed (an expand and contract migration, a phase 2 split). No code before this |
 | A3 | both | An agent reports `blocked` | Decides on a new dependency, a protected path, or a change outside the area |
 | A4 | bug | Not reproduced, or the cause spans areas | Closes the report, adds detail, or reruns it as a feature |
 | A5 | both | `maxAttempts` rounds fail | Reads `REPORT.md` and takes over the branch |
@@ -34,3 +34,4 @@ In a headless run, a stop at A1 or A2 prints the resume command. Running `/facto
 | R11 | Rework is bounded: at most `maxAttempts` rounds, then stop | Flow skills; stops at A5 |
 | R12 | Reviewers do not edit code | `tools` in their agent definitions has no Write or Edit |
 | R13 | Nothing merges, goes ready-for-review, or reaches the default branch without a developer | Flows open draft PRs only; branch protection on the repository (set it up) |
+| R14 | A feature task is atomic: 1 to 5 files in one area, a verify command, acceptance criteria, and no dependency cycle. Every scenario is covered, and tasks that share a file are ordered | `factory tasks`, run by the architect and again by the flow before A2 |

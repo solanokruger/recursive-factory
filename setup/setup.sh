@@ -108,8 +108,13 @@ fi
 
 if [ "$SKIP_FACTORY" = 0 ]; then
   step "factory"
+  # Replaced by dispatcher_agent and .claude/workflows/; left behind by an older setup.
+  for p in .claude/skills/factory .claude/skills/specialist-workflow; do
+    [ ! -e "$PROJECT/$p" ] || { rm -rf "${PROJECT:?}/$p"; echo "removed $p (replaced by dispatcher_agent and .claude/workflows/)"; }
+  done
+  [ ! -f "$PROJECT/factory/report.css" ] || echo "note: factory/report.css is no longer used (the report carries its own styles) and can be deleted"
   # The factory's own machinery: always replaced, so a rerun updates it.
-  for p in .claude/skills/factory .claude/skills/specialist-workflow factory/bin factory/lib factory/RULES.md; do
+  for p in .claude/workflows .claude/skills/task-breakdown factory/bin factory/lib factory/RULES.md; do
     rm -rf "${PROJECT:?}/$p"
     mkdir -p "$(dirname "$PROJECT/$p")"
     cp -R "$FACTORY/$p" "$PROJECT/$p"
@@ -119,7 +124,7 @@ if [ "$SKIP_FACTORY" = 0 ]; then
   cd "$FACTORY"
   for p in factory/config.json .claude/agents/*.md .claude/skills/*/; do
     p="${p%/}"
-    case "$p" in .claude/skills/factory|.claude/skills/specialist-workflow) continue ;; esac
+    case "$p" in .claude/skills/task-breakdown) continue ;; esac
     if [ -e "$PROJECT/$p" ]; then
       echo "kept    $p (yours; delete it and rerun to get the factory's version)"
     else
@@ -128,7 +133,39 @@ if [ "$SKIP_FACTORY" = 0 ]; then
       echo "added   $p"
     fi
   done
-  grep -qxF "/.factory/" "$PROJECT/.gitignore" 2>/dev/null || { printf '/.factory/\n' >> "$PROJECT/.gitignore"; echo "added /.factory/ to .gitignore"; }
+  # A workflow repeats its agent's model and effort. The agents are yours, so copy their values into the fresh workflows.
+  node -e '
+    const fs = require("fs"), path = require("path"), root = process.argv[1];
+    const field = (text, key) => text.match(new RegExp("^" + key + ":[ \\t]*(.+)$", "m"))?.[1].trim();
+    const dir = path.join(root, ".claude", "workflows");
+    for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".md"))) {
+      const file = path.join(dir, f), text = fs.readFileSync(file, "utf8"), agent = field(text, "agent");
+      const agentFile = path.join(root, ".claude", "agents", agent + ".md");
+      if (!agent || agent === "area" || !fs.existsSync(agentFile)) continue;
+      const a = fs.readFileSync(agentFile, "utf8");
+      const lines = ["model", "effort"].filter((k) => field(a, k)).map((k) => k + ": " + field(a, k) + "\n").join("");
+      const out = text.replace(/^model:.*\r?\n/m, "").replace(/^effort:.*\r?\n/m, "").replace(/^(agent:.*\r?\n)/m, (m) => m + lines);
+      if (out !== text) { fs.writeFileSync(file, out); console.log("synced  .claude/workflows/" + f + " with " + agent); }
+    }
+  ' "$PROJECT"
+  # The audit report: rewritten whenever the session or a subagent stops (live), and at SessionEnd, once Claude Code has written the real cost. It never fails the session.
+  node -e '
+    const fs = require("fs"), [file, command] = process.argv.slice(1);
+    const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+    s.hooks ??= {};
+    let changed = false;
+    for (const event of ["Stop", "SubagentStop", "SessionEnd"]) {
+      s.hooks[event] ??= [];
+      if (!s.hooks[event].some((m) => (m.hooks ?? []).some((h) => h.command === command))) {
+        s.hooks[event].push({ hooks: [{ type: "command", command }] });
+        changed = true;
+      }
+    }
+    if (changed) { fs.writeFileSync(file, JSON.stringify(s, null, 2) + "\n"); console.log("added the audit report hooks (Stop, SubagentStop, SessionEnd)"); }
+  ' "$PROJECT/.claude/settings.json" 'node "$CLAUDE_PROJECT_DIR/factory/bin/factory.mjs" report --hook'
+  for ignore in /.factory/ /.claude/work/; do
+    grep -qxF "$ignore" "$PROJECT/.gitignore" 2>/dev/null || { printf '%s\n' "$ignore" >> "$PROJECT/.gitignore"; echo "added $ignore to .gitignore"; }
+  done
   # Agents other than Claude Code read AGENTS.md; Claude Code reads CLAUDE.md.
   notes="$PROJECT/CLAUDE.md"; [ -f "$PROJECT/AGENTS.md" ] && notes="$PROJECT/AGENTS.md"
   if ! grep -qxF "## Software factory" "$notes" 2>/dev/null; then
@@ -142,7 +179,9 @@ fi
 
 step "done"
 cat <<EOF
-Open Claude Code in $PROJECT, then:
-  /pstack:setup-pstack    pick the model per role
-  /factory setup          fill factory/config.json and prove every gate
+In $PROJECT:
+  claude                                    accept the trust prompt once, then run /pstack:setup-pstack
+  claude --agent dispatcher_agent "setup"   fill factory/config.json and prove every gate
+Every factory run starts the same way: claude --agent dispatcher_agent "bug <report>" or "feature <request>".
+Each session's audit is written to .claude/work/<type>/<id>/report.html.
 EOF
