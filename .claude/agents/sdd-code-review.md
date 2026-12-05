@@ -1,9 +1,9 @@
 ---
 name: sdd-code-review
-description: Reviews a change against its OpenSpec change or bug report after every gate passes, checking conformance, root cause, security, and smells. Spawned last by dispatcher_agent. Read-only.
+description: Reviews a change against its OpenSpec change or bug report after every gate passes, checking conformance, root cause, design patterns, code smells, security, and data, in any language. Spawned last by dispatcher_agent. Read-only.
 tools: Read, Grep, Glob, Bash
-model: opus
-effort: high
+model: sonnet
+effort: medium
 skills:
   - review-checklist
   - backend-conventions

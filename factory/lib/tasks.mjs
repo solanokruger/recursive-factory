@@ -3,15 +3,16 @@ import { join } from "node:path";
 import { matches } from "./scope.mjs";
 
 // Task format, from the task-breakdown skill:
-//   - [ ] 2.1 [backend] Title
+//   - [ ] T003 [backend] Title
 //     - Description: ...
 //     - Files: `a.cs`, `b.cs`
-//     - Depends on: none | 1.1, 1.2
+//     - Depends on: none | T001, T002
 //     - Scenarios: Scenario name; Other scenario      (optional)
 //     - Acceptance:
 //       - verifiable behavior
 //     - Verify: `command`
-const TASK = /^- \[([ xX])\] (\d+(?:\.\d+)*) \[([\w-]+)\] (.+)$/;
+// Ids are T001, T002, ... Each task gets the folder factory/work/<run>/<id>-<title>.
+const TASK = /^- \[([ xX])\] (T\d{3}) \[([\w-]+)\] (.+)$/;
 const CHECKBOX = /^\s*- \[[ xX]\]/;
 const FIELD = /^ {2}- ([A-Za-z][A-Za-z ]*):(.*)$/;
 const ITEM = /^ {4,}- (.+)$/;
@@ -38,7 +39,7 @@ function parseTasks(text, errors) {
       return;
     }
     if (CHECKBOX.test(line)) {
-      errors.push(`line ${n}: not a task line; write "- [ ] <id> [<area>] <title>" at column 0`);
+      errors.push(`line ${n}: not a task line; write "- [ ] T<nnn> [<area>] <title>" at column 0, ids T001, T002, ...`);
       task = null;
       return;
     }

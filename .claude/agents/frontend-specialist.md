@@ -3,7 +3,7 @@ name: frontend-specialist
 description: Implements one frontend task or bug fix inside the frontend area of factory/config.json, following the frontend conventions, and proves it with the factory CLI. Spawned by dispatcher_agent in the bug and feature workflows.
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: opus
-effort: high
+effort: medium
 skills:
   - frontend-conventions
   - test-standards

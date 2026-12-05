@@ -157,7 +157,7 @@ export function buildAudit(root, session) {
   };
 }
 
-// Where a run's report goes: .claude/work/<type>/<id>, the branch it ran on.
+// Where a run's report goes: factory/work/<type>/<id>, the branch it ran on.
 // feat/<issue>-<title> is feat/<issue>-<title>, fix/<issue>-<title> is fix/<issue>-<title>.
 export function runId(branch, sessionId) {
   const m = branch?.match(/^(feat|fix)\/(.+)$/);

@@ -2,8 +2,8 @@
 name: sdd-test-validator
 description: Reviews the tests in a change. Every scenario or bug has a test, each test follows Arrange-Act-Assert, and each asserts observable behavior. Spawned by dispatcher_agent after the specialists finish. Read-only.
 tools: Read, Grep, Glob, Bash
-model: sonnet
-effort: high
+model: haiku
+effort: medium
 skills:
   - test-standards
 ---

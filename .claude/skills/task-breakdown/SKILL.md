@@ -32,7 +32,7 @@ Split each layer's work into tasks with one responsibility each, touching 1 to 3
 
 - **Tests go with their code.** A task lists its test files with its source files. When the tests alone would push it past 3 files, add a separate test task in the same layer that depends on it.
 - **One area per task.** A task changes only files under its area's `paths`.
-- **Order shared files.** Two tasks that change the same file must depend on each other, directly or through other tasks, or they would conflict in parallel worktrees. Prefer giving each file to one task.
+- **Order shared files.** Two tasks that change the same file must depend on each other, directly or through other tasks, so the order they build in is explicit. Prefer giving each file to one task.
 
 Every task must pass INVEST:
 - **Independent:** it builds and merges with minimal coupling to its siblings.
@@ -44,15 +44,15 @@ Every task must pass INVEST:
 
 ## Step 3: Write each task
 
-Group tasks under one heading per layer, numbered in layer order. Each task is an OpenSpec checkbox line followed by its fields, indented two spaces:
+Group tasks under one heading per layer, in layer order, and number the tasks T001, T002, ... down the file. Each task is an OpenSpec checkbox line followed by its fields, indented two spaces:
 
 ```markdown
 ## 2. Domain
 
-- [ ] 2.1 [backend] Order can be cancelled until it ships
+- [ ] T002 [backend] Order can be cancelled until it ships
   - Description: Add Order.Cancel(). A paid order becomes Refunded; a shipped order is refused.
   - Files: `backend/src/Orders/Order.cs`, `backend/tests/Orders/OrderCancelTests.cs`
-  - Depends on: 1.1
+  - Depends on: T001
   - Scenarios: Cancel a paid order; Cancel a shipped order
   - Acceptance:
     - A paid order ends Refunded with one refund recorded
@@ -62,7 +62,7 @@ Group tasks under one heading per layer, numbered in layer order. Each task is a
 
 | Field | Rule |
 | --- | --- |
-| Line | `- [ ] <id> [<area>] <title>`. Ids are `<layer>.<n>`, unique. The area is a key of `areas` in `factory/config.json` |
+| Line | `- [ ] <id> [<area>] <title>`. Ids are `T001`, `T002`, ... in file order across every layer, unique. Each id names the task's folder, `factory/work/<branch>/T001-<title>/`. The area is a key of `areas` in `factory/config.json` |
 | Description | What code is added or changed, and why |
 | Files | Every file created or edited, comma-separated, relative to the project root |
 | Depends on | Ids of tasks that must be merged first, comma-separated, or `none` |
@@ -76,8 +76,8 @@ Each task reads as a ticket: the line is its title and the fields are its body, 
 
 `Depends on` is the graph. There is no separate order to keep in sync.
 - Layers usually depend downward: a handler on its entity, a controller on its handler.
-- Two tasks may run in parallel when they code against the contract in `design.md` instead of each other.
-- Keep the graph wide. A chain of single tasks builds one at a time.
+- Two tasks that code against the contract in `design.md` instead of each other need no dependency between them.
+- Add only the dependencies the code needs. Every task is built on the run's branch, one at a time, in wave order.
 
 Run `factory tasks <change>`. It prints the waves the flow will build, and fails on a missing field, an unknown area, a file outside its area or protected, a dependency cycle, unordered tasks sharing a file, a scenario no task names, a scenario no spec defines, or an orphan task.
 

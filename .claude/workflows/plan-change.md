@@ -2,7 +2,7 @@
 description: Turns an approved OpenSpec change into a contract and atomic tasks grouped by layer, with a dependency graph that factory tasks checks and turns into build waves
 agent: sdd-architect
 model: opus
-effort: xhigh
+effort: high
 subtask: true
 ---
 
