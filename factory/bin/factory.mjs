@@ -7,6 +7,7 @@ import { runGates } from "../lib/gates.mjs";
 import { writeReport } from "../lib/report.mjs";
 import { checkScope } from "../lib/scope.mjs";
 import { checkTasks } from "../lib/tasks.mjs";
+import { currentRun, syncWork } from "../lib/work.mjs";
 import { ENTRY, lintWorkflows } from "../lib/workflows.mjs";
 
 // The entry agent and the agents its workflows spawn, besides each area's specialist.
@@ -23,8 +24,13 @@ const USAGE = `node factory/bin/factory.mjs <command>
   tasks <change>                    openspec/changes/<change>/tasks.md follows the task-breakdown format: fields,
                                     files inside each task's area, no dependency cycle, every scenario covered.
                                     Prints the build waves
+  work [--start <task>...] [--done <task>...]
+                                    refresh the run's folder factory/work/<feat|fix>/<id>/ from the current branch:
+                                    spec/ (a copy of the OpenSpec change), one folder per task (T001-<title>/task.md),
+                                    and task-registry.html with each task's status: pending, implementation, done.
+                                    --start marks tasks in implementation, --done ticks them in tasks.md
   report [--session <id> | --transcript <file>] [--type <t> --id <id>]
-                                    write the audit of a Claude Code session to .claude/work/<type>/<id>/report.html:
+                                    write the audit of a Claude Code session to factory/work/<type>/<id>/report.html:
                                     a 30-second timeline, and per agent its config, intake, prompts, gates, costs,
                                     and outputs. Type and id come from the branch: feat/<id> or fix/<id>. --hook reads a hook event
                                     on stdin and never fails
@@ -84,13 +90,30 @@ function tasksReport({ ok, file, tasks, waves, scenarios, errors, warnings }) {
   ].join("\n");
 }
 
+function workReport({ ok, dir, change, registry, tasks, errors }) {
+  if (!change) return `${dir}: no OpenSpec change yet`;
+  if (!tasks.length) return `${dir}: spec/ copied; no T001 tasks yet`;
+  const n = (s) => tasks.filter((t) => t.status === s).length;
+  return [
+    `${dir}: ${tasks.length} task(s): ${n("done")} done, ${n("implementation")} implementation, ${n("pending")} pending`,
+    ...tasks.map((t) => `  ${t.id} ${t.status.padEnd(14)} ${t.area.padEnd(10)} ${t.folder}/`),
+    ...errors.map((e) => `  ERROR ${e}`),
+    `registry: ${registry}`,
+    ok ? "work: ok" : "work: FAILED",
+  ].join("\n");
+}
+
 // Run by Claude Code's Stop, SubagentStop, and SessionEnd hooks with the event as JSON on stdin.
 // An audit must never block or break the session it audits, so this always exits 0.
 function reportHook() {
   try {
     const event = JSON.parse(readFileSync(0, "utf8") || "{}");
     const file = findConfig(event.cwd ?? process.cwd());
-    if (file) writeReport(loadConfig(file).root, { transcript: event.transcript_path, session: event.session_id });
+    if (file) {
+      const config = loadConfig(file);
+      const run = writeReport(config.root, { transcript: event.transcript_path, session: event.session_id });
+      if (run.type !== "session") syncWork(config, { type: run.type, id: run.id });
+    }
   } catch (err) {
     console.error(`factory report: ${err.message}`);
   }
@@ -105,7 +128,8 @@ async function main(argv) {
       config: { type: "string" },
       json: { type: "boolean", default: false },
       base: { type: "string" },
-      evidence: { type: "string" },
+      start: { type: "string", multiple: true, default: [] },
+      done: { type: "string", multiple: true, default: [] },
       area: { type: "string", multiple: true, default: [] },
       test: { type: "string" },
       run: { type: "string" },
@@ -151,6 +175,13 @@ async function main(argv) {
     case "tasks": {
       const result = checkTasks(config, rest[0]);
       print(values.json, result, tasksReport);
+      return result.ok ? 0 : 1;
+    }
+    case "work": {
+      const ids = (xs) => xs.flatMap((x) => x.split(",")).map((x) => x.trim()).filter(Boolean);
+      const run = values.type && values.id ? { type: values.type, id: values.id } : currentRun(config.root);
+      const result = syncWork(config, { ...run, start: ids(values.start), done: ids(values.done) });
+      print(values.json, result, workReport);
       return result.ok ? 0 : 1;
     }
     case "gates": {

@@ -2,6 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 export const CONFIG_FILE = "factory/config.json";
+// Each run's folder, factory/work/<feat|fix>/<issue id>-<issue title>: audit report, evidence, spec snapshot, task folders, registry.
+// Gitignored, and never counted as a change by factory scope.
+export const WORK_DIR = "factory/work";
 // Paths no agent may change: the factory that judges the work, agent setup, CI, and secrets.
 export const DEFAULT_PROTECTED = ["factory/", ".claude/", ".github/workflows/", "**/*.env", "**/.env*"];
 
@@ -89,12 +92,9 @@ export function parseConfig(raw, file = CONFIG_FILE) {
     }
   }
 
-  const evidence = raw.evidence ?? ".factory/evidence";
-  if (!str(evidence)) problems.push("evidence: must be a string path");
-
   const protectedPaths = raw.protected ?? DEFAULT_PROTECTED;
   if (!Array.isArray(protectedPaths) || !protectedPaths.every(str)) problems.push("protected: must be an array of path patterns");
 
   if (problems.length) throw new ConfigError(file, problems);
-  return { name: raw.name, maxAttempts, app, areas, gates, evidence, protected: protectedPaths };
+  return { name: raw.name, maxAttempts, app, areas, gates, protected: protectedPaths };
 }

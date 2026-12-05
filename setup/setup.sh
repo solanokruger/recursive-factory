@@ -117,18 +117,23 @@ if [ "$SKIP_FACTORY" = 0 ]; then
     [ ! -e "$PROJECT/$p" ] || { rm -rf "${PROJECT:?}/$p"; echo "removed $p (the bug workflow no longer has a reproduction step)"; }
   done
   [ ! -f "$PROJECT/factory/report.css" ] || echo "note: factory/report.css is no longer used (the report carries its own styles) and can be deleted"
+  # Each run's folder moved to factory/work/<branch>/; the evidence moved there too.
+  for p in .claude/work .factory; do
+    [ ! -d "$PROJECT/$p" ] || echo "note: $p/ is no longer used (runs live in factory/work/<branch>/) and can be deleted"
+  done
   # The factory's own machinery: always replaced, so a rerun updates it.
-  for p in .claude/workflows .claude/skills/task-breakdown factory/bin factory/lib factory/RULES.md; do
+  # review-checklist and test-standards hold in any language; each stack's rules go in the conventions skills.
+  for p in .claude/workflows .claude/skills/task-breakdown .claude/skills/review-checklist .claude/skills/test-standards factory/bin factory/lib factory/RULES.md; do
     rm -rf "${PROJECT:?}/$p"
     mkdir -p "$(dirname "$PROJECT/$p")"
     cp -R "$FACTORY/$p" "$PROJECT/$p"
     echo "updated $p"
   done
-  # Yours once copied: agent models, convention templates, and config. A rerun never overwrites them.
+  # Yours once copied: agent models, convention and contract templates, and config. A rerun never overwrites them.
   cd "$FACTORY"
   for p in factory/config.json .claude/agents/*.md .claude/skills/*/; do
     p="${p%/}"
-    case "$p" in .claude/skills/task-breakdown) continue ;; esac
+    case "$p" in .claude/skills/task-breakdown|.claude/skills/review-checklist|.claude/skills/test-standards) continue ;; esac
     if [ -e "$PROJECT/$p" ]; then
       echo "kept    $p (yours; delete it and rerun to get the factory's version)"
     else
@@ -167,7 +172,7 @@ if [ "$SKIP_FACTORY" = 0 ]; then
     }
     if (changed) { fs.writeFileSync(file, JSON.stringify(s, null, 2) + "\n"); console.log("added the audit report hooks (Stop, SubagentStop, SessionEnd)"); }
   ' "$PROJECT/.claude/settings.json" 'node "$CLAUDE_PROJECT_DIR/factory/bin/factory.mjs" report --hook'
-  for ignore in /.factory/ /.claude/work/; do
+  for ignore in /factory/work/; do
     grep -qxF "$ignore" "$PROJECT/.gitignore" 2>/dev/null || { printf '%s\n' "$ignore" >> "$PROJECT/.gitignore"; echo "added $ignore to .gitignore"; }
   done
   # Agents other than Claude Code read AGENTS.md; Claude Code reads CLAUDE.md.
@@ -187,5 +192,6 @@ In $PROJECT:
   claude                                    accept the trust prompt once, then run /pstack:setup-pstack
   claude --agent dispatcher_agent "setup"   fill factory/config.json and prove every gate
 Every factory run starts the same way: claude --agent dispatcher_agent "bug <report>" or "feature <request>".
-Work runs on feat/<issue>-<title> or fix/<issue>-<title>; each session's audit is written to .claude/work/<branch>/report.html.
+Work runs on feat/<issue>-<title> or fix/<issue>-<title>, in the folder factory/work/<branch>/: report.html, the evidence,
+spec/, one T001-<title>/ folder per task, and task-registry.html.
 EOF

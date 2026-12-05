@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -54,14 +54,16 @@ describe("check", () => {
     mkdirSync(join(dir, "nested", "deeper"), { recursive: true });
     const r = factory(join(dir, "nested", "deeper"), "check");
     assert.equal(r.code, 0, r.out);
-    assert.match(r.out, /area backend\s+backend-specialist\s+opus high/);
-    assert.match(r.out, /area frontend\s+frontend-specialist\s+opus high/);
-    assert.match(r.out, /entry\s+dispatcher_agent\s+opus high/);
-    assert.match(r.out, /flow\s+sdd-architect\s+opus xhigh/);
-    assert.match(r.out, /workflow feature\s+dispatcher_agent\s+opus high/);
+    assert.match(r.out, /area backend\s+backend-specialist\s+opus medium/);
+    assert.match(r.out, /area frontend\s+frontend-specialist\s+opus medium/);
+    assert.match(r.out, /entry\s+dispatcher_agent\s+opus medium/);
+    assert.match(r.out, /flow\s+sdd-architect\s+opus high/);
+    assert.match(r.out, /workflow feature\s+dispatcher_agent\s+opus medium/);
     assert.match(r.out, /workflow implement\s+area\s+each area's agent/);
-    assert.match(r.out, /flow\s+sdd-test-validator\s+sonnet high/);
+    assert.match(r.out, /flow\s+sdd-test-validator\s+haiku medium/);
+    assert.match(r.out, /flow\s+sdd-code-review\s+sonnet medium/);
     assert.match(r.out, /warn skill backend-conventions is still the shipped template/);
+    assert.doesNotMatch(r.out, /warn skill (review-checklist|test-standards)/);
   });
 
   test("fails when an area's agent does not exist", () => {
@@ -87,10 +89,10 @@ describe("check", () => {
   test("fails when a workflow's model drifts from its agent's", () => {
     const dir = project({ gates: { build: { run: "node -v" } } });
     const file = join(dir, ".claude", "agents", "sdd-test-validator.md");
-    writeFileSync(file, readFileSync(file, "utf8").replace("model: sonnet", "model: opus"));
+    writeFileSync(file, readFileSync(file, "utf8").replace("model: haiku", "model: opus"));
     const r = factory(dir, "check");
     assert.equal(r.code, 2);
-    assert.match(r.out, /workflow validate-tests[\s\S]*model "sonnet" differs from sdd-test-validator's "opus"/);
+    assert.match(r.out, /workflow validate-tests[\s\S]*model "haiku" differs from sdd-test-validator's "opus"/);
   });
 
   test("fails on a broken workflow: unknown key, no diagram, wrong subtask, missing agent", () => {
@@ -276,11 +278,11 @@ describe("tasks", () => {
     ].join("\n");
   const good = [
     "# Tasks", "", "## 1. Domain", "",
-    task("1.1", "backend", "Order can be cancelled", { files: "`api/Order.cs`, `api/OrderTests.cs`" }),
+    task("T001", "backend", "Order can be cancelled", { files: "`api/Order.cs`, `api/OrderTests.cs`" }),
     "", "## 2. Orchestration", "",
-    task("2.1", "backend", "Cancel endpoint", { files: "`api/Cancel.cs`, `api/CancelTests.cs`", deps: "1.1", scenarios: "Cancel a paid order; Cancel a shipped order" }),
+    task("T002", "backend", "Cancel endpoint", { files: "`api/Cancel.cs`, `api/CancelTests.cs`", deps: "T001", scenarios: "Cancel a paid order; Cancel a shipped order" }),
     "", "## 3. UI", "",
-    task("3.1", "frontend", "Cancel button", { files: "`web/cancel.ts`", deps: "none", scenarios: "Cancel a paid order" }),
+    task("T003", "frontend", "Cancel button", { files: "`web/cancel.ts`", deps: "none", scenarios: "Cancel a paid order" }),
   ].join("\n");
 
   function change(tasks) {
@@ -296,41 +298,41 @@ describe("tasks", () => {
     const r = factory(change(good), "tasks", "cancel-order", "--json");
     assert.equal(r.code, 0, r.out);
     const out = json(r);
-    assert.deepEqual(out.waves, [["1.1", "3.1"], ["2.1"]]);
+    assert.deepEqual(out.waves, [["T001", "T003"], ["T002"]]);
     assert.deepEqual(out.tasks[1].scenarios, ["Cancel a paid order", "Cancel a shipped order"]);
     assert.deepEqual(out.tasks[0].files, ["api/Order.cs", "api/OrderTests.cs"]);
     assert.equal(out.tasks[0].verify, "npm test");
   });
 
   test("a proposal's plain task lines fail, so the flow knows the plan is not done", () => {
-    const r = factory(change("## 1. Backend\n- [ ] 1.1 Add the endpoint\n"), "tasks", "cancel-order");
+    const r = factory(change("## 1. Backend\n- [ ] T001 Add the endpoint\n"), "tasks", "cancel-order");
     assert.equal(r.code, 1);
     assert.match(r.out, /line 2: not a task line/);
   });
 
   test("missing fields, unknown areas, and files outside the area fail", () => {
     const tasks = [
-      "- [ ] 1.1 [backend] No verify", "  - Description: x.", "  - Files: `api/a.cs`", "  - Depends on: none", "  - Scenarios: Cancel a paid order; Cancel a shipped order", "  - Acceptance:", "    - x",
-      task("1.2", "mobile", "Unknown area", { files: "`app/x.dart`", deps: "1.1" }),
-      task("1.3", "backend", "Wrong folder", { files: "`web/x.ts`, `factory/config.json`", deps: "1.1" }),
+      "- [ ] T001 [backend] No verify", "  - Description: x.", "  - Files: `api/a.cs`", "  - Depends on: none", "  - Scenarios: Cancel a paid order; Cancel a shipped order", "  - Acceptance:", "    - x",
+      task("T002", "mobile", "Unknown area", { files: "`app/x.dart`", deps: "T001" }),
+      task("T003", "backend", "Wrong folder", { files: "`web/x.ts`, `factory/config.json`", deps: "T001" }),
       "  - Verfiy: typo",
     ].join("\n");
     const r = factory(change(tasks), "tasks", "cancel-order");
     assert.equal(r.code, 1);
-    assert.match(r.out, /task 1\.1 is missing verify/);
-    assert.match(r.out, /task 1\.2 names unknown area \[mobile\]/);
-    assert.match(r.out, /task 1\.3 changes web\/x\.ts, outside area backend/);
-    assert.match(r.out, /task 1\.3 changes protected path factory\/config\.json/);
-    assert.match(r.out, /task 1\.3 has an unknown field "Verfiy"/);
+    assert.match(r.out, /task T001 is missing verify/);
+    assert.match(r.out, /task T002 names unknown area \[mobile\]/);
+    assert.match(r.out, /task T003 changes web\/x\.ts, outside area backend/);
+    assert.match(r.out, /task T003 changes protected path factory\/config\.json/);
+    assert.match(r.out, /task T003 has an unknown field "Verfiy"/);
   });
 
   test("more than five files fails, more than three warns", () => {
     const files = (n) => Array.from({ length: n }, (_, i) => `\`api/f${i}.cs\``).join(", ");
     const both = "Cancel a paid order; Cancel a shipped order";
-    const warn = factory(change(task("1.1", "backend", "Four", { files: files(4), scenarios: both })), "tasks", "cancel-order");
+    const warn = factory(change(task("T001", "backend", "Four", { files: files(4), scenarios: both })), "tasks", "cancel-order");
     assert.equal(warn.code, 0, warn.out);
-    assert.match(warn.out, /warn\s+line 1: task 1\.1 touches 4 files; aim for 3/);
-    const fail = factory(change(task("1.1", "backend", "Six", { files: files(6), scenarios: both })), "tasks", "cancel-order");
+    assert.match(warn.out, /warn\s+line 1: task T001 touches 4 files; aim for 3/);
+    const fail = factory(change(task("T001", "backend", "Six", { files: files(6), scenarios: both })), "tasks", "cancel-order");
     assert.equal(fail.code, 1);
     assert.match(fail.out, /touches 6 files, more than 5; split/);
   });
@@ -338,46 +340,119 @@ describe("tasks", () => {
   test("cycles, unknown dependencies, and unordered tasks sharing a file fail", () => {
     const both = "Cancel a paid order; Cancel a shipped order";
     const cyclic = [
-      task("1.1", "backend", "A", { files: "`api/a.cs`", deps: "1.2", scenarios: both }),
-      task("1.2", "backend", "B", { files: "`api/b.cs`", deps: "1.1, 9.9" }),
+      task("T001", "backend", "A", { files: "`api/a.cs`", deps: "T002", scenarios: both }),
+      task("T002", "backend", "B", { files: "`api/b.cs`", deps: "T001, T999" }),
     ].join("\n");
     const r = factory(change(cyclic), "tasks", "cancel-order");
     assert.equal(r.code, 1);
-    assert.match(r.out, /task 1\.2 depends on unknown task 9\.9/);
-    assert.match(r.out, /dependency cycle among tasks 1\.1, 1\.2/);
+    assert.match(r.out, /task T002 depends on unknown task T999/);
+    assert.match(r.out, /dependency cycle among tasks T001, T002/);
 
     const shared = [
-      task("1.1", "backend", "A", { files: "`api/a.cs`", scenarios: both }),
-      task("1.2", "backend", "B", { files: "`api/a.cs`", scenarios: both }),
+      task("T001", "backend", "A", { files: "`api/a.cs`", scenarios: both }),
+      task("T002", "backend", "B", { files: "`api/a.cs`", scenarios: both }),
     ].join("\n");
     const s = factory(change(shared), "tasks", "cancel-order");
     assert.equal(s.code, 1);
-    assert.match(s.out, /tasks 1\.1 and 1\.2 both change api\/a\.cs but neither depends on the other/);
+    assert.match(s.out, /tasks T001 and T002 both change api\/a\.cs but neither depends on the other/);
 
     const ordered = [
-      task("1.1", "backend", "A", { files: "`api/a.cs`" }),
-      task("1.2", "backend", "B", { files: "`api/b.cs`", deps: "1.1" }),
-      task("1.3", "backend", "C", { files: "`api/a.cs`", deps: "1.2", scenarios: both }),
+      task("T001", "backend", "A", { files: "`api/a.cs`" }),
+      task("T002", "backend", "B", { files: "`api/b.cs`", deps: "T001" }),
+      task("T003", "backend", "C", { files: "`api/a.cs`", deps: "T002", scenarios: both }),
     ].join("\n");
     assert.equal(factory(change(ordered), "tasks", "cancel-order").code, 0);
   });
 
   test("uncovered scenarios, unknown scenarios, and orphan tasks fail", () => {
     const tasks = [
-      task("1.1", "backend", "Endpoint", { files: "`api/a.cs`", scenarios: "Cancel a paid order; Refund twice" }),
-      task("1.2", "backend", "Unused helper", { files: "`api/h.cs`" }),
+      task("T001", "backend", "Endpoint", { files: "`api/a.cs`", scenarios: "Cancel a paid order; Refund twice" }),
+      task("T002", "backend", "Unused helper", { files: "`api/h.cs`" }),
     ].join("\n");
     const r = factory(change(tasks), "tasks", "cancel-order");
     assert.equal(r.code, 1);
-    assert.match(r.out, /task 1\.1 names scenario "Refund twice", which no spec defines/);
+    assert.match(r.out, /task T001 names scenario "Refund twice", which no spec defines/);
     assert.match(r.out, /scenario "Cancel a shipped order" is named by no task/);
-    assert.match(r.out, /task 1\.2 is an orphan/);
+    assert.match(r.out, /task T002 is an orphan/);
   });
 
   test("rejects a change name that leaves openspec/changes", () => {
     const r = factory(change(good), "tasks", "../../factory");
     assert.equal(r.code, 2);
     assert.match(r.out, /invalid change name/);
+  });
+
+  test("work writes the spec copy, one folder per task, and a registry; --start and --done move tasks along", () => {
+    const dir = change(good);
+    const run = join(dir, "factory", "work", "feat", "cancel-order");
+    const work = (...args) => factory(dir, "work", "--type", "feat", "--id", "cancel-order", "--json", ...args);
+    const status = (r) => Object.fromEntries(json(r).tasks.map((t) => [t.id, t.status]));
+
+    const first = work();
+    assert.equal(first.code, 0, first.out);
+    assert.deepEqual(status(first), { T001: "pending", T002: "pending", T003: "pending" });
+    assert.deepEqual(json(first).tasks.map((t) => t.folder), ["T001-order-can-be-cancelled", "T002-cancel-endpoint", "T003-cancel-button"]);
+    assert.match(readFileSync(join(run, "spec", "specs", "orders", "spec.md"), "utf8"), /Scenario: Cancel a paid order/);
+    const task = readFileSync(join(run, "T002-cancel-endpoint", "task.md"), "utf8");
+    assert.match(task, /^# T002 Cancel endpoint/);
+    assert.match(task, /- Wave: 2\n- Depends on: T001/);
+    assert.match(task, /- Verify: `npm test`/);
+
+    assert.deepEqual(status(work("--start", "T001,T003")), { T001: "implementation", T002: "pending", T003: "implementation" });
+    assert.deepEqual(status(work("--done", "T001")), { T001: "done", T002: "pending", T003: "implementation" });
+    assert.match(readFileSync(join(dir, "openspec", "changes", "cancel-order", "tasks.md"), "utf8"), /^- \[x\] T001 /m);
+    const html = readFileSync(join(run, "task-registry.html"), "utf8");
+    assert.match(html, /<tr data-status="done">[\s\S]*?T001/);
+    assert.match(html, /class="step now implementation">implementation/);
+    assert.match(html, /<a href="T002-cancel-endpoint\/task.md">/);
+
+    const unknown = work("--start", "T009");
+    assert.equal(unknown.code, 2);
+    assert.match(unknown.out, /tasks.md has no task T009/);
+  });
+
+  test("the old 1.1 ids are not task lines", () => {
+    const r = factory(change("- [ ] 1.1 [backend] Old id\n"), "tasks", "cancel-order");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /line 1: not a task line; write "- \[ \] T<nnn> \[<area>\] <title>"/);
+  });
+});
+
+describe("work", () => {
+  test("reads the run from the branch, copies a fresh proposal without a registry, and stays out of scope", () => {
+    const dir = project({ gates: { build: { run: "node -v" } } });
+    const git = (...args) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "test");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+
+    const off = factory(dir, "work");
+    assert.equal(off.code, 2);
+    assert.match(off.out, /is not feat\/<issue id>-<issue title> or fix\/<issue id>-<issue title>/);
+
+    git("checkout", "-qb", "fix/42-typo");
+    const r = factory(dir, "work");
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /no OpenSpec change yet/);
+
+    // Right after openspec-propose, tasks.md is OpenSpec's own checklist: the spec is copied, no registry yet.
+    const c = join(dir, "openspec", "changes", "42-typo");
+    mkdirSync(c, { recursive: true });
+    writeFileSync(join(c, "proposal.md"), "# Fix the typo");
+    writeFileSync(join(c, "tasks.md"), "## 1. Fix\n- [ ] 1.1 Fix the typo\n");
+    const proposed = factory(dir, "work");
+    assert.equal(proposed.code, 0, proposed.out);
+    assert.match(proposed.out, /spec\/ copied; no T001 tasks yet/);
+    assert.match(readFileSync(join(dir, "factory", "work", "fix", "42-typo", "spec", "proposal.md"), "utf8"), /Fix the typo/);
+    assert.equal(existsSync(join(dir, "factory", "work", "fix", "42-typo", "task-registry.html")), false);
+
+    // The run folder is the factory's output, never part of the change, though factory/ is protected.
+    writeFileSync(join(dir, "factory", "work", "fix", "42-typo", "PR.md"), "evidence");
+    const scope = factory(dir, "scope", "--base", "HEAD", "--json");
+    assert.equal(scope.code, 0, scope.out);
+    assert.deepEqual(json(scope).files.map((f) => f.file), ["openspec/changes/42-typo/proposal.md", "openspec/changes/42-typo/tasks.md"]);
   });
 });
 
@@ -413,11 +488,11 @@ describe("report", () => {
     return join(tdir, "s1.jsonl");
   }
 
-  test("writes the run's audit under .claude/work/<type>/<id> with agents, 30-second slots, gates, costs, and edits", () => {
+  test("writes the run's audit under factory/work/<type>/<id> with agents, 30-second slots, gates, costs, and edits", () => {
     const dir = project({ gates: { build: { run: "node -v" } } });
     const r = factory(dir, "report", "--transcript", session(dir), "--json");
     assert.equal(r.code, 0, r.out);
-    assert.equal(json(r).file, join(dir, ".claude", "work", "fix", "42-refund-missing", "report.html"));
+    assert.equal(json(r).file, join(dir, "factory", "work", "fix", "42-refund-missing", "report.html"));
     const html = readFileSync(json(r).file, "utf8");
     assert.match(html, /Factory audit · fix\/42-refund-missing/);
     assert.match(html, /class="n entry">dispatcher_agent</);
@@ -443,7 +518,7 @@ describe("report", () => {
     const transcript = session(dir);
     const hook = (input) => spawnSync(process.execPath, [CLI, "report", "--hook"], { cwd: dir, input, encoding: "utf8" });
     assert.equal(hook(JSON.stringify({ session_id: "s1", transcript_path: transcript, cwd: dir })).status, 0);
-    assert.match(readFileSync(join(dir, ".claude", "work", "fix", "42-refund-missing", "report.html"), "utf8"), /Draft PR ready\./);
+    assert.match(readFileSync(join(dir, "factory", "work", "fix", "42-refund-missing", "report.html"), "utf8"), /Draft PR ready\./);
     const broken = hook("not json");
     assert.equal(broken.status, 0);
     assert.match(broken.stderr, /factory report:/);

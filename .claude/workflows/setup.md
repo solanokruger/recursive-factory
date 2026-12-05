@@ -2,7 +2,7 @@
 description: Prepares a project for the factory. Fills factory/config.json from the repository, proves every gate on the current code, and lists the convention templates left to write
 agent: dispatcher_agent
 model: opus
-effort: high
+effort: medium
 subtask: false
 ---
 

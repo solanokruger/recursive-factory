@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { buildAudit, runId } from "./audit.mjs";
 import { findTranscript, loadSession } from "./transcript.mjs";
+import { WORK_DIR } from "./config.mjs";
 
 // Renders an audit (see audit.mjs) as one self-contained HTML dashboard: one lane per agent, one block per run,
 // and a detail panel for the selected run. Every transcript string is escaped, because it can carry text
@@ -37,9 +38,12 @@ function status(a, ended) {
 }
 const ICON = { ok: "✓", warn: "!", bad: "✗", run: "●" };
 
-const CSS = `
+// The palette, the theme script, and its toggle are shared with the task registry (work.mjs).
+export const PALETTE = `
 :root { --bg: #fff; --fg: #1f2328; --muted: #6e7781; --line: #e6e8eb; --soft: #f6f8fa; --accent: #2563eb; --ok: #15803d; --warn: #d97706; --bad: #dc2626; --add: #e6ffec; --del: #ffebe9; color-scheme: light; }
-:root[data-theme=dark] { --bg: #161616; --fg: #d4d4d4; --muted: #7d7d7d; --line: #2a2a2a; --soft: #1f1f1f; --accent: #7aa2f7; --ok: #73b87e; --warn: #e0a458; --bad: #e06060; --add: #73b87e1c; --del: #e060601c; color-scheme: dark; }
+:root[data-theme=dark] { --bg: #161616; --fg: #d4d4d4; --muted: #7d7d7d; --line: #2a2a2a; --soft: #1f1f1f; --accent: #7aa2f7; --ok: #73b87e; --warn: #e0a458; --bad: #e06060; --add: #73b87e1c; --del: #e060601c; color-scheme: dark; }`;
+
+const CSS = `${PALETTE}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: var(--bg); color: var(--fg); font: 13px/1.5 -apple-system, "Segoe UI", Inter, sans-serif; }
 .chip, .ev, .pre, .kv dd, .diff-table, table.costs, .axis span, .who .m, .blk .d { font-family: ui-monospace, "IBM Plex Mono", Consolas, monospace; }
@@ -217,14 +221,14 @@ function pick(key) {
 }
 $('.blk').forEach((b) => b.addEventListener('click', () => { pick(b.dataset.key); document.getElementById(b.dataset.key).scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }));
 pick(location.hash.slice(1) || 'main');
-document.getElementById('theme').addEventListener('click', () => {
+`;
+export const TOGGLE = `document.getElementById('theme').addEventListener('click', () => {
   const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem('factory-theme', t); } catch {}
-});
-`;
+});`;
 // Runs in <head>, before paint: the saved theme, else the system's.
-const THEME = `try { document.documentElement.dataset.theme = localStorage.getItem('factory-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}`;
+export const THEME = `try { document.documentElement.dataset.theme = localStorage.getItem('factory-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}`;
 
 export function renderReport(audit, { type, id }) {
   const ended = Boolean(audit.cost);
@@ -256,20 +260,21 @@ ${lanes(audit, total, ended)}
 ${audit.agents.map((a) => detail(audit, a, ended)).join("\n")}
 <p class="foot">${ended ? "" : "Claude Code writes the session's cost when the session ends; until then costs show n/a and token counts are exact. "}Source: ${esc(audit.transcript)}</p>
 </div>
-<script>${SCRIPT}</script>
+<script>${SCRIPT}${TOGGLE}</script>
 </body></html>
 `;
 }
 
-// Find the session's transcript, build the audit, and write .claude/work/<type>/<id>/report.html.
+// Find the session's transcript, build the audit, and write factory/work/<type>/<id>/report.html.
 export function writeReport(root, { transcript, session, type, id, home } = {}) {
   const file = transcript ?? findTranscript(root, session, home);
   if (!file || !existsSync(file)) throw new Error(`no Claude Code transcript found for ${session ? `session ${session}` : "this project"}`);
   const audit = buildAudit(root, loadSession(file));
   const where = runId(audit.branch, audit.sessionId);
   const safe = (s) => String(s).replace(/[^A-Za-z0-9._-]/g, "-");
-  const out = join(root, ".claude", "work", safe(type ?? where.type), safe(id ?? where.id), "report.html");
+  const run = { type: safe(type ?? where.type), id: safe(id ?? where.id) };
+  const out = join(root, WORK_DIR, run.type, run.id, "report.html");
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, renderReport(audit, { type: type ?? where.type, id: id ?? where.id }));
-  return { ok: true, file: out, sessionId: audit.sessionId, agents: audit.agents.length, costUSD: audit.cost?.usd ?? null };
+  return { ok: true, file: out, ...run, sessionId: audit.sessionId, agents: audit.agents.length, costUSD: audit.cost?.usd ?? null };
 }

@@ -1,7 +1,6 @@
 {
   "name": "my-project",
   "maxAttempts": 3,
-  "evidence": ".factory/evidence",
   "areas": {
     "backend": {
       "paths": ["backend/"],
@@ -23,7 +22,7 @@
   "gates": {
     "build": { "run": "command that builds everything" },
     "test": { "run": "command that runs the unit tests" },
-    "lint": { "run": "command that lints, including the AAA test rule" },
+    "lint": { "run": "command that lints" },
     "smoke": { "run": "npx playwright test --grep @smoke", "needsApp": true }
   }
 }

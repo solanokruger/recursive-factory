@@ -4,9 +4,11 @@ A spec-driven development factory for Claude Code. One entry agent, `dispatcher_
 
 1. **Explore.** The architect runs `openspec-explore` over the codebase. It maps the directories and areas the request touches, finds a bug's cause, and sizes the change.
 2. **Pick a lane by size.**
-   - **Quick lane:** the change fits one area and at most 3 files besides tests, with no contract change and no open question. An area specialist implements it with its tests. Gates, a test validator, and a code review check it.
-   - **Spec lane:** anything bigger or riskier, and anything unsure. The architect proposes an OpenSpec change and a developer approves it. The architect then plans a contract and atomic tasks grouped by layer, and a developer approves that too. Specialists build the tasks in parallel waves of worktrees, and the same checks run.
+   - **Quick lane:** the change fits one area and at most 3 files besides tests, with no contract change and no open question. The architect proposes an OpenSpec change with a single task, T001, with no approval stop. An area specialist builds it with its tests. Gates, a test validator, and a code review check it.
+   - **Full lane:** anything bigger or riskier, and anything unsure. The architect proposes an OpenSpec change and a developer approves it. The architect then plans a contract and atomic tasks grouped by layer, and a developer approves that too. Specialists build the tasks one at a time, in wave order, and the same checks run.
 3. **Draft PR**, with evidence and an audit report of the whole run. A developer merges it.
+
+Both lanes write an OpenSpec change, so every bug and feature has its specs and scenarios. Each run has one branch, `feat/<issue id>-<issue title>` or `fix/<issue id>-<issue title>`, where every task is built and committed, and a folder of the same name under `factory/work/`.
 
 It installs as plain files, `.claude/` and `factory/`, with no plugin. Everything checkable is checked by a Node script, and a developer approves every stage that matters and merges every PR. [DESIGN.md](DESIGN.md) explains how it works and why. [factory/RULES.md](factory/RULES.md) lists each rule, what enforces it, and each point where a developer approves.
 
@@ -16,8 +18,8 @@ It installs as plain files, `.claude/` and `factory/`, with no plugin. Everythin
 .claude/agents/dispatcher_agent.md   the entry point: routes a request, spawns every other agent, runs the checks
 .claude/agents/                      five more agents, each with its model, effort, tools, and skills
 .claude/workflows/                   one procedure per step, each with a mermaid diagram
-.claude/skills/<name>/               task-breakdown, and five convention templates
-factory/bin/factory.mjs              check, gates, scope, tasks, report (Node 22+, no dependencies)
+.claude/skills/<name>/               task-breakdown, review-checklist, test-standards, and three templates
+factory/bin/factory.mjs              check, gates, scope, tasks, work, report (Node 22+, no dependencies)
 factory/config.json                  the only project-specific file
 factory/RULES.md                     rules and developer approval points
 .claude/settings.json                the hooks that write the audit report
@@ -38,11 +40,11 @@ It installs three things into the project. Rerunning it is safe.
 | --- | --- | --- |
 | pstack | Installs the official Claude Code build of [pstack](https://github.com/cursor/plugins/tree/main/pstack) from GitHub, as a project plugin (`pstack@cursor-plugins`). Allows reading its plugin folder, so the architect can follow pstack's skills | `--skip-pstack` |
 | OpenSpec | Installs the [OpenSpec](https://github.com/Fission-AI/OpenSpec) CLI globally with npm (pinned version, telemetry off) and runs `openspec init` for Claude Code, which adds the `openspec-explore` and `openspec-propose` skills | `--skip-openspec` |
-| factory | Copies `.claude/` and `factory/` into the project, adds the audit hooks to `.claude/settings.json`, adds `/.factory/` and `/.claude/work/` to `.gitignore`, and adds a factory section to `AGENTS.md` (or `CLAUDE.md`) | `--skip-factory` |
+| factory | Copies `.claude/` and `factory/` into the project, adds the audit hooks to `.claude/settings.json`, adds `/factory/work/` to `.gitignore`, and adds a factory section to `AGENTS.md` (or `CLAUDE.md`) | `--skip-factory` |
 
 pstack and OpenSpec are downloaded during setup and never stored in this repository.
 
-A rerun always updates the factory's machinery: the workflows, `task-breakdown`, the CLI, and the rules. It keeps what is yours: the agents, the convention skills, and `factory/config.json`. To take the factory's new version of one of those, delete it and rerun. A rerun also removes what older versions left behind, such as the `/factory` skill and the `bug-reproducer` agent.
+A rerun always updates the factory's machinery: the workflows, the `task-breakdown`, `review-checklist`, and `test-standards` skills, the CLI, and the rules. It keeps what is yours: the agents, the convention and contract templates, and `factory/config.json`. To take the factory's new version of one of those, delete it and rerun. A rerun also removes what older versions left behind, such as the `/factory` skill and the `bug-reproducer` agent, and says when `.claude/work/` or `.factory/` can be deleted.
 
 Commit `.claude/` and `factory/` with the project, so teammates and CI get the factory on clone.
 
@@ -73,7 +75,7 @@ claude --agent dispatcher_agent "bug docs/bugs/2026-12-01-refund-missing.md"
 claude --agent dispatcher_agent "bug Issue #142: <paste the issue body here>"
 ```
 
-The fix carries a regression test that fails without it. In the quick lane, the run ends with a draft PR unless something stops it. In the spec lane, it also stops for your two approvals.
+The fix carries a regression test that fails without it. In the quick lane, the run ends with a draft PR unless something stops it. In the full lane, it also stops for your two approvals.
 
 ### Build a feature
 
@@ -81,7 +83,7 @@ The fix carries a regression test that fails without it. In the quick lane, the 
 claude --agent dispatcher_agent "feature Issue #87: export the order list as CSV"
 ```
 
-In the spec lane, the run stops twice for your approval: after the OpenSpec proposal, and after the plan (contract, tasks, and build waves). In an interactive session it asks. In a headless run it prints the command that resumes it:
+In the full lane, the run stops twice for your approval: after the OpenSpec proposal, and after the plan (contract, tasks, and build waves). In an interactive session it asks. In a headless run it prints the command that resumes it:
 
 ```sh
 claude -p --agent dispatcher_agent "feature --approved 87-export-orders-csv"
@@ -91,8 +93,8 @@ claude -p --agent dispatcher_agent "feature --approved 87-export-orders-csv"
 
 | # | When | What you do |
 | --- | --- | --- |
-| A1 | Spec lane, after the proposal | Approve or adjust it |
-| A2 | Spec lane, after the plan | Approve or adjust the contract, tasks, waves, and decisions |
+| A1 | Full lane, after the proposal | Approve or adjust it |
+| A2 | Full lane, after the plan | Approve or adjust the contract, tasks, waves, and decisions |
 | A3 | An agent needs a new dependency or a protected path, or a quick change outgrew its lane | Decide |
 | A4 | The exploration finds no area that owns the change | Add detail or change the config |
 | A5 | The rework rounds run out | Read `REPORT.md` and take over the branch |
@@ -105,7 +107,7 @@ claude -p --agent dispatcher_agent "feature --approved 87-export-orders-csv"
 | Bug | `fix/<issue id>-<issue title>` | `fix/142-refund-missing-on-cancel` |
 | Feature | `feat/<issue id>-<issue title>` | `feat/87-export-orders-csv` |
 
-The title is in lowercase kebab case, at most five words. Without an issue, the id is dropped. In the spec lane, `<issue id>-<issue title>` is also the OpenSpec change name.
+The title is in lowercase kebab case, at most five words. Without an issue, the id is dropped. `<issue id>-<issue title>` is also the OpenSpec change name.
 
 ### Ask about it
 
@@ -114,11 +116,25 @@ claude --agent dispatcher_agent "why did the last bug run stop?"
 claude --agent dispatcher_agent "which agents run on opus?"
 ```
 
-A question runs nothing. The dispatcher answers it from the rules, the agents, the workflows, the config, and `.factory/`.
+A question runs nothing. The dispatcher answers it from the rules, the agents, the workflows, the config, and `factory/work/`.
+
+## The run folder
+
+Every run has a folder named after its branch, gitignored, for example `factory/work/feat/87-export-orders-csv/`:
+
+```
+report.html                  the audit report of every session on the branch
+gates.json, PR.md            the evidence, and screenshots or responses from the running app
+spec/                        a copy of openspec/changes/<name>/ (proposal, specs, design, tasks)
+T001-<title>/                one folder per task, with task.md, the specialist's report.md, and verify.log
+task-registry.html           every task's pipeline, pending -> implementation -> done
+```
+
+`factory work` writes `spec/`, the task folders, and the registry from the OpenSpec change: right after the plan in the full lane, right after the proposal in the quick lane, whose change has one task, T001. Every task is built on the run's branch, one at a time, and committed as `feat(<name>): T001 <title>` or `fix(...)`. The dispatcher runs `factory work --start <id>` when a task starts and `factory work --done <id>` once its scope and verify command pass. `--done` ticks the task in `tasks.md`, which stays the one record of what is done. The audit hooks refresh the registry too, and while tasks are open the page reloads every 30 seconds.
 
 ## The audit report
 
-Every session writes `.claude/work/<branch>/report.html`, for example `.claude/work/fix/142-refund-missing-on-cancel/report.html`. Before the branch exists, it is written under `.claude/work/session/<session id>/`. Claude Code's hooks rewrite it from the session's transcripts:
+Every session writes `factory/work/<branch>/report.html`. Before the branch exists, it is written under `factory/work/session/<session id>/`. Claude Code's hooks rewrite it from the session's transcripts:
 - **Stop** and **SubagentStop:** each time the dispatcher or an agent finishes. While the run is live, the page reloads every 30 seconds.
 - **SessionEnd:** once more when the session ends, with the real cost Claude Code recorded.
 
@@ -140,12 +156,12 @@ Each agent declares its model and effort, preloads its skills, and gets only the
 
 | Agent | Model | Effort | Workflows | Skills | Tools |
 | --- | --- | --- | --- | --- | --- |
-| `dispatcher_agent` | opus | high | `setup`, `bug`, `feature`, `quick-change`, `spec-change` | none | Read, Grep, Glob, Write, Edit, Bash, AskUserQuestion, TodoWrite, Agent(the five below) |
-| `sdd-architect` | opus | xhigh | `explore-change`, `propose-change`, `plan-change` | `contract-design`, `task-breakdown`; invokes `openspec-explore` and `openspec-propose`; reads pstack's `architect` | Read, Grep, Glob, Write, Edit, Bash, Skill |
-| `backend-specialist` | opus | high | `implement` | `backend-conventions`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
-| `frontend-specialist` | opus | high | `implement` | `frontend-conventions`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
-| `sdd-test-validator` | sonnet | high | `validate-tests` | `test-standards` | Read, Grep, Glob, Bash (read-only) |
-| `sdd-code-review` | opus | high | `review-code` | `review-checklist`, `backend-conventions`, `frontend-conventions` | Read, Grep, Glob, Bash (read-only) |
+| `dispatcher_agent` | opus | medium | `setup`, `bug`, `feature`, `quick-change`, `full-change` | none | Read, Grep, Glob, Write, Edit, Bash, AskUserQuestion, TodoWrite, Agent(the five below) |
+| `sdd-architect` | opus | high | `explore-change`, `propose-change`, `plan-change` | `contract-design`, `task-breakdown`; invokes `openspec-explore` and `openspec-propose`; reads pstack's `architect` | Read, Grep, Glob, Write, Edit, Bash, Skill |
+| `backend-specialist` | opus | medium | `implement` | `backend-conventions`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
+| `frontend-specialist` | opus | medium | `implement` | `frontend-conventions`, `test-standards` | Read, Grep, Glob, Write, Edit, Bash |
+| `sdd-test-validator` | haiku | medium | `validate-tests` | `test-standards` | Read, Grep, Glob, Bash (read-only) |
+| `sdd-code-review` | sonnet | medium | `review-code` | `review-checklist`, `backend-conventions`, `frontend-conventions` | Read, Grep, Glob, Bash (read-only) |
 
 The architect uses the two downloaded tools in different ways, because an agent can't type a slash command:
 - **OpenSpec:** its skills accept model invocation, so the architect calls `openspec-explore` and `openspec-propose` through the `Skill` tool. Explore mode writes nothing: inside a subagent nobody can confirm a write, so its questions go into the report.
@@ -161,14 +177,14 @@ Each file in `.claude/workflows/` is one agent's procedure for one step. Its fro
 | --- | --- | --- |
 | `setup` | dispatcher | Fills the config and proves the gates |
 | `bug`, `feature` | dispatcher | Preflight and branch, explore, hand off to a lane, evidence, draft PR |
-| `quick-change` | dispatcher | Specialist rounds with scope, gates, a lane-size check, the validator, and the review |
-| `spec-change` | dispatcher | Propose, A1, plan, A2, build waves, check loop |
+| `quick-change` | dispatcher | Propose with one task T001, then specialist rounds with scope, gates, a lane-size check, the validator, and the review |
+| `full-change` | dispatcher | Propose, A1, plan, A2, build the tasks one by one, check loop |
 | `explore-change` | architect | Maps the code, finds the cause, picks the lane |
-| `propose-change` | architect | Writes the OpenSpec change from the exploration |
+| `propose-change` | architect | Writes the OpenSpec change from the exploration, and in the quick lane its single task T001 |
 | `plan-change` | architect | Writes the contract and the task breakdown |
 | `implement` | each area's specialist | A bug fix with its regression test, a small feature, or one planned task |
-| `validate-tests` | test validator | Coverage, behavior over implementation, Arrange-Act-Assert, determinism |
-| `review-code` | code review | Conformance, root cause, security, and smells |
+| `validate-tests` | test validator | Coverage, behavior over implementation, Arrange-Act-Assert, test doubles, determinism |
+| `review-code` | code review | Conformance, root cause, design patterns, code smells, security, and data |
 
 ## Skills
 
@@ -177,11 +193,11 @@ Each file in `.claude/workflows/` is one agent's procedure for one step. Its fro
 | `task-breakdown` | Factory procedure, checked by `factory tasks` | `sdd-architect` |
 | `backend-conventions` | **Template** | `backend-specialist`, `sdd-code-review` |
 | `frontend-conventions` | **Template** | `frontend-specialist`, `sdd-code-review` |
-| `test-standards` | **Template** (working default) | both specialists, `sdd-test-validator` |
+| `test-standards` | Factory procedure, any language | both specialists, `sdd-test-validator` |
 | `contract-design` | **Template** (working default) | `sdd-architect` |
-| `review-checklist` | **Template** (working default) | `sdd-code-review` |
+| `review-checklist` | Factory procedure, any language: design patterns and a code smell catalog | `sdd-code-review` |
 
-To replace a template, edit `.claude/skills/<name>/SKILL.md` in your project and delete its `<!-- factory:template -->` line. `factory check` warns while any template is left.
+`review-checklist` and `test-standards` hold in any language. Each stack's rules, frameworks, and naming go in the area's conventions skill or its `rules` file, which win where they disagree. To replace a template, edit `.claude/skills/<name>/SKILL.md` in your project and delete its `<!-- factory:template -->` line. `factory check` warns while any template is left.
 
 ## The factory CLI
 
@@ -195,21 +211,23 @@ node factory/bin/factory.mjs scope --base <ref> [--area <name>...]
                                        changed files stay inside the areas, and none is protected
 node factory/bin/factory.mjs tasks <change>
                                        the change's tasks.md follows task-breakdown; prints the build waves
+node factory/bin/factory.mjs work [--start <task>...] [--done <task>...]
+                                       refresh the branch's run folder: spec/, T001-<title>/ folders, task-registry.html
 node factory/bin/factory.mjs report [--session <id> | --transcript <file>]
                                        write the session's audit report; --hook reads a hook event on stdin
 ```
 
-### Spec lane tasks
+### Full lane tasks
 
-In plan mode the architect splits the change by the `task-breakdown` skill. It walks the layers in order (schema, domain, data access, use cases, integrations, orchestration, UI, end to end) and slices each into atomic tasks of 1 to 3 files that pass INVEST. Each task carries its tests, files, dependencies, acceptance criteria, and verify command:
+In plan mode the architect splits the change by the `task-breakdown` skill. It walks the layers in order (schema, domain, data access, use cases, integrations, orchestration, UI, end to end) and slices each into atomic tasks of 1 to 3 files that pass INVEST. Tasks are numbered T001, T002, ... down the file, and each id names the task's folder in the run folder. Each task carries its tests, files, dependencies, acceptance criteria, and verify command:
 
 ```markdown
 ## 2. Domain
 
-- [ ] 2.1 [backend] Order can be cancelled until it ships
+- [ ] T002 [backend] Order can be cancelled until it ships
   - Description: Add Order.Cancel(). A paid order becomes Refunded; a shipped order is refused.
   - Files: `backend/src/Orders/Order.cs`, `backend/tests/Orders/OrderCancelTests.cs`
-  - Depends on: 1.1
+  - Depends on: T001
   - Scenarios: Cancel a paid order; Cancel a shipped order
   - Acceptance:
     - A paid order ends Refunded with one refund recorded
@@ -231,7 +249,6 @@ It warns above 3 files per task and above 15 tasks. The architect lists a breaki
 {
   "name": "my-project",
   "maxAttempts": 3,
-  "evidence": ".factory/evidence",
   "areas": {
     "backend": { "paths": ["backend/"], "stack": ".NET 10, xUnit", "rules": "docs/backend-rules.md" },
     "frontend": { "paths": ["frontend/"], "stack": "Angular 20, Jest, Playwright" }
@@ -249,7 +266,6 @@ It warns above 3 files per task and above 15 tasks. The architect lists a breaki
 | Field | Meaning |
 | --- | --- |
 | `maxAttempts` | Rework rounds per run before the factory stops and reports (default 3) |
-| `evidence` | Where each run saves `gates.json`, `PR.md`, and screenshots, under `<evidence>/<issue id>-<issue title>` |
 | `areas.<name>.paths` | Folders the area owns. Its agent changes nothing else |
 | `areas.<name>.agent` | The agent in `.claude/agents/` for the area (default `<name>-specialist`) |
 | `protected` | Path patterns no agent may change (`dir/` prefix, `*`, `**`). Shown above are the defaults |

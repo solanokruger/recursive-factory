@@ -3,7 +3,7 @@ name: backend-specialist
 description: Implements one backend task or bug fix inside the backend area of factory/config.json, following the backend conventions, and proves it with the factory CLI. Spawned by dispatcher_agent in the bug and feature workflows.
 tools: Read, Grep, Glob, Write, Edit, Bash
 model: opus
-effort: high
+effort: medium
 skills:
   - backend-conventions
   - test-standards
