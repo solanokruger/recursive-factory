@@ -27,7 +27,7 @@ factory/RULES.md                     rules and developer approval points
 
 ## Setup
 
-Needs bash, git, Node 22.20+, npm, and the `claude` CLI. On Windows, run it from Git Bash.
+Needs bash, git, Node 22.20+, npm, and the `claude` CLI. On Windows, run it from Git Bash. The GitHub CLI, `gh`, is optional: it opens the draft PRs (see [GitHub CLI](#github-cli-for-the-draft-pr)).
 
 ```sh
 git clone https://github.com/solanokruger/recursive-factory
@@ -54,6 +54,30 @@ Then open Claude Code in the project interactively once and accept the trust pro
 claude                                    # then run /pstack:setup-pstack to pick pstack's models
 claude --agent dispatcher_agent "setup"   # fills factory/config.json and proves every gate
 ```
+
+### GitHub CLI, for the draft PR
+
+The last step of every bug and feature pushes the branch and opens a draft PR against `develop` with `gh pr create --draft --base develop`. Without `gh`, or without a GitHub remote, the run still finishes: it says where `PR.md` and the branch are, and you open the PR yourself.
+
+Install it once per machine and log in:
+
+```sh
+winget install --id GitHub.cli    # Windows; macOS: brew install gh; Linux: see cli.github.com
+gh auth login                     # interactive; the token goes to the system's credential store
+gh auth status                    # check
+```
+
+In CI or a headless run, set `GH_TOKEN` instead of logging in.
+
+Give it the least the factory needs. Use a fine-grained token for this repository only, with:
+- **Contents: write**, to push the branch;
+- **Pull requests: write**, to open the draft PR.
+
+Nothing else: no admin, settings, secrets, or workflows.
+
+Protect `develop` and the default branch on GitHub: a PR with an approval is required to merge, and direct pushes are refused. That is what makes R13 hold, whatever an agent does.
+
+**Why `gh` and not a GitHub MCP server:** `gh` is a single command with an exit code, like the gates. It works the same in an interactive session, in `claude -p`, in CI, and with any other agent, and the workflows already call it. An MCP server needs its own setup in each agent, its tools added to the dispatcher, and a runtime of its own. Revisit it for GitHub Issues, and then use only GitHub's official server: a third-party one would hold a token that can push to your repository. Until then, `gh issue view <n> --json title,body,labels` reads an issue.
 
 ## Usage
 
