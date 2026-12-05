@@ -95,6 +95,14 @@ export function parseConfig(raw, file = CONFIG_FILE) {
   const protectedPaths = raw.protected ?? DEFAULT_PROTECTED;
   if (!Array.isArray(protectedPaths) || !protectedPaths.every(str)) problems.push("protected: must be an array of path patterns");
 
+  // The issue board, read by the MCP server in .claude/mcp/board/. The rest of the section belongs to its adapter.
+  let board = null;
+  if (raw.board !== undefined) {
+    if (!isObject(raw.board)) problems.push("board: must be an object");
+    else if (!/^[a-z0-9-]+$/.test(raw.board.adapter ?? "")) problems.push("board.adapter: required adapter name, such as github");
+    else board = raw.board;
+  }
+
   if (problems.length) throw new ConfigError(file, problems);
-  return { name: raw.name, maxAttempts, app, areas, gates, protected: protectedPaths };
+  return { name: raw.name, maxAttempts, app, areas, gates, protected: protectedPaths, board };
 }

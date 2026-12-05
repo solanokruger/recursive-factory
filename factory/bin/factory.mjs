@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { lintAgent, templateSkills } from "../lib/agents.mjs";
 import { CONFIG_FILE, ConfigError, findConfig, loadConfig } from "../lib/config.mjs";
@@ -62,7 +63,7 @@ function scopeReport({ ok, base, areas, files }) {
   ].join("\n");
 }
 
-function checkReport({ ok, file, config, agents, workflows, templates }) {
+function checkReport({ ok, file, config, agents, workflows, board, templates }) {
   const counts = `${Object.keys(config.areas).length} areas, ${Object.keys(config.gates).length} gates`;
   return [
     `${file}: ${ok ? "ok" : "FAILED"} (${counts})`,
@@ -75,6 +76,7 @@ function checkReport({ ok, file, config, agents, workflows, templates }) {
       ...w.problems.map((p) => `    - ${p}`),
     ]),
     ...workflows.problems.map((p) => `  FAILED ${p}`),
+    ...(board ? [`  ${"board".padEnd(24)} ${board.adapter.padEnd(20)} ${board.problems.length ? "FAILED" : "mcp server ok"}`, ...board.problems.map((p) => `    - ${p}`)] : []),
     ...templates.map((t) => `warn skill ${t} is still the shipped template; replace it with your own rules`),
   ].join("\n");
 }
@@ -157,8 +159,14 @@ async function main(argv) {
       ];
       const agents = roles.map(([role, name]) => ({ role, ...lintAgent(config.root, name) }));
       const workflows = lintWorkflows(config.root, { flowAgents: FLOW_AGENTS, areaAgents: Object.values(config.areas).map((a) => a.agent) });
-      const ok = agents.every((a) => a.problems.length === 0) && workflows.ok;
-      print(values.json, { ok, file, config, agents, workflows, templates: templateSkills(config.root) }, checkReport);
+      const board = config.board && {
+        adapter: config.board.adapter,
+        problems: ["server.mjs", `adapters/${config.board.adapter}.mjs`]
+          .filter((f) => !existsSync(join(config.root, ".claude", "mcp", "board", f)))
+          .map((f) => `no .claude/mcp/board/${f}`),
+      };
+      const ok = agents.every((a) => a.problems.length === 0) && workflows.ok && !board?.problems.length;
+      print(values.json, { ok, file, config, agents, workflows, board, templates: templateSkills(config.root) }, checkReport);
       return ok ? 0 : 2;
     }
     case "scope": {

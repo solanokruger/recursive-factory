@@ -23,6 +23,9 @@ factory/bin/factory.mjs              check, gates, scope, tasks, work, report (N
 factory/config.json                  the only project-specific file
 factory/RULES.md                     rules and developer approval points
 .claude/settings.json                the hooks that write the audit report
+.claude/mcp/board/                   the issue board connector, an MCP server: server.mjs and one adapter per board (see The issue board)
+.mcp.json                            registers the board server with Claude Code
+.env.example                         every connection and credential the factory reads; your values go in .env, gitignored (see Connections)
 ```
 
 ## Setup
@@ -67,7 +70,7 @@ gh auth login                     # interactive; the token goes to the system's 
 gh auth status                    # check
 ```
 
-In CI or a headless run, set `GH_TOKEN` instead of logging in.
+In CI or a headless run, export `GH_TOKEN` instead of logging in. `gh` does not read `.env`.
 
 Give it the least the factory needs. Use a fine-grained token for this repository only, with:
 - **Contents: write**, to push the branch;
@@ -77,7 +80,44 @@ Nothing else: no admin, settings, secrets, or workflows.
 
 Protect `develop` and the default branch on GitHub: a PR with an approval is required to merge, and direct pushes are refused. That is what makes R13 hold, whatever an agent does.
 
-**Why `gh` and not a GitHub MCP server:** `gh` is a single command with an exit code, like the gates. It works the same in an interactive session, in `claude -p`, in CI, and with any other agent, and the workflows already call it. An MCP server needs its own setup in each agent, its tools added to the dispatcher, and a runtime of its own. Revisit it for GitHub Issues, and then use only GitHub's official server: a third-party one would hold a token that can push to your repository. Until then, `gh issue view <n> --json title,body,labels` reads an issue.
+**Why `gh` for the PR and MCP for the issues:** the PR is one command with an exit code, like the gates, so `gh` fits it. The issue board is different: the factory reads issues, comments on them, and moves their status, and the board changes from one company to the next. The board connector puts those four actions behind one set of tools, so Jira or Linear is a new adapter and no workflow changes.
+
+### The issue board
+
+`.claude/mcp/board/` is an MCP server, written for the factory with no dependencies. Setup registers it in `.mcp.json` as `board`, and the dispatcher is the only agent that has its tools:
+
+| Tool | Does |
+| --- | --- |
+| `get_issue` | Reads one issue: title, body, type (`bug`, `feature`, or none), factory status, state, labels, and URL |
+| `list_issues` | Lists open issues, filtered by type and status |
+| `comment` | Adds a comment |
+| `set_status` | Moves the issue to `in-progress`, `in-review`, or `blocked` |
+
+A run started from an issue keeps it current (R17): `in-progress` with the branch and lane after the exploration, a comment at A1 and A2, `blocked` with the reason at A3, A4, or A5, and `in-review` with the PR's link. The merged PR closes the issue through its `Closes #<id>` line. When the board is down or has no token, the run says so and goes on.
+
+On GitHub, the status is a label, `factory:in-progress`, `factory:in-review`, or `factory:blocked`, and the type is the issue's type, or a label mapped by `board.types`. The repository is `board.repo`, or the `origin` remote. Give it a fine-grained token for this repository with **Issues: read and write** and nothing else, as `GITHUB_TOKEN` in `.env` (see [Connections](#connections)). Without it, the server uses `gh auth token`.
+
+The first `claude` in the project asks you to approve the `board` server once. Headless runs (`claude -p`) load it without asking.
+
+**Another board.** Write `.claude/mcp/board/adapters/<name>.mjs` and set `"board": { "adapter": "<name>" }`. The adapter exports `createBoard(settings)`, which returns `getIssue`, `listIssues`, `comment`, and `setStatus`, each returning the shapes described at the top of `server.mjs`. `settings` is the `board` section plus `root`, and credentials come from the environment. `factory check` fails when the adapter file is missing. Setup replaces the server and the shipped adapters on a rerun, and keeps yours.
+
+### Connections
+
+Every connection and credential the factory reads is listed in `.env.example`, and its values go in `.env` at the project root:
+
+```sh
+cp .env.example .env    # then fill in GITHUB_TOKEN
+```
+
+| Variable | Read by | Value |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | the board server | A fine-grained token for this repository, with Issues: read and write. Empty: `gh auth token` |
+| `GITHUB_API_URL` | the board server | GitHub Enterprise Server's API URL. Empty: `https://api.github.com` |
+| `GH_TOKEN` | `gh`, in CI | Contents: write and Pull requests: write. Locally, `gh auth login` instead |
+
+Why `.env` and not a `credentials.json`: it is the convention every stack, CI, and editor already handles, Node reads it with no dependency, and `**/.env*` is protected by default. The board server parses `.env` in its own process on every call, so the token never passes through the model, and an edited token needs no restart. A variable already set in the environment wins, which is how CI passes its secrets. Setup adds `/.env` to `.gitignore` and denies `Read(./.env)` to every agent. An agent with `Bash` could still print the file, so give each token only the permissions in the table.
+
+`factory/config.json` holds no secret. It names the board and the repository, and `.env` holds what connects to them.
 
 ## Usage
 
@@ -96,7 +136,7 @@ It reads the repository and fills `factory/config.json`: areas, gates, app, and 
 ```sh
 claude --agent dispatcher_agent "bug On the order page, cancelling a paid order shows Cancelled but the customer is never refunded. Expected: a refund is created and the status shows Refunded."
 claude --agent dispatcher_agent "bug docs/bugs/2026-12-01-refund-missing.md"
-claude --agent dispatcher_agent "bug Issue #142: <paste the issue body here>"
+claude --agent dispatcher_agent "bug #142"
 ```
 
 The fix carries a regression test that fails without it. In the quick lane, the run ends with a draft PR unless something stops it. In the full lane, it also stops for your two approvals.
@@ -104,7 +144,8 @@ The fix carries a regression test that fails without it. In the quick lane, the 
 ### Build a feature
 
 ```sh
-claude --agent dispatcher_agent "feature Issue #87: export the order list as CSV"
+claude --agent dispatcher_agent "feature #87"
+claude --agent dispatcher_agent "feature Export the order list as CSV"
 ```
 
 In the full lane, the run stops twice for your approval: after the OpenSpec proposal, and after the plan (contract, tasks, and build waves). In an interactive session it asks. In a headless run it prints the command that resumes it:
@@ -112,6 +153,15 @@ In the full lane, the run stops twice for your approval: after the OpenSpec prop
 ```sh
 claude -p --agent dispatcher_agent "feature --approved 87-export-orders-csv"
 ```
+
+### Start from an issue
+
+```sh
+claude --agent dispatcher_agent "issue 142"     # reads it from the board, then runs the bug or feature workflow by its type
+claude --agent dispatcher_agent "issues"        # lists the open issues and runs nothing
+```
+
+`bug #142` and `feature #87` read the issue too. The issue's id and title name the branch, and the run keeps the issue's status current (see [The issue board](#the-issue-board)).
 
 ### Where it stops for you
 
@@ -277,6 +327,7 @@ It warns above 3 files per task and above 15 tasks. The architect lists a breaki
     "backend": { "paths": ["backend/"], "stack": ".NET 10, xUnit", "rules": "docs/backend-rules.md" },
     "frontend": { "paths": ["frontend/"], "stack": "Angular 20, Jest, Playwright" }
   },
+  "board": { "adapter": "github", "repo": "acme/shop", "types": { "bug": ["bug"], "feature": ["enhancement", "feature"] } },
   "protected": ["factory/", ".claude/", ".github/workflows/", "**/*.env", "**/.env*"],
   "app": { "start": "npm run dev", "url": "http://localhost:4200", "readyTimeoutSec": 120 },
   "gates": {
@@ -292,6 +343,7 @@ It warns above 3 files per task and above 15 tasks. The architect lists a breaki
 | `maxAttempts` | Rework rounds per run before the factory stops and reports (default 3) |
 | `areas.<name>.paths` | Folders the area owns. Its agent changes nothing else |
 | `areas.<name>.agent` | The agent in `.claude/agents/` for the area (default `<name>-specialist`) |
+| `board` | The issue board: `adapter` (a file in `.claude/mcp/board/adapters/`), and that adapter's settings. For `github`, `repo` (default: the `origin` remote) and `types`, the labels that make an issue a bug or a feature |
 | `protected` | Path patterns no agent may change (`dir/` prefix, `*`, `**`). Shown above are the defaults |
 | `app` | How to start the app and the URL that answers when it is up. Needed by gates with `needsApp` |
 | `gates` | Commands run in order. Each has `run`, optional `cwd`, `timeoutSec` (default 600), `needsApp` |
