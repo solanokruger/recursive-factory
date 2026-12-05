@@ -107,7 +107,7 @@ claude -p --agent dispatcher_agent "feature --approved 87-export-orders-csv"
 | Bug | `fix/<issue id>-<issue title>` | `fix/142-refund-missing-on-cancel` |
 | Feature | `feat/<issue id>-<issue title>` | `feat/87-export-orders-csv` |
 
-The title is in lowercase kebab case, at most five words. Without an issue, the id is dropped. `<issue id>-<issue title>` is also the OpenSpec change name.
+Every branch is created from `develop` (`origin/develop` after a fetch, when there is a remote), never from the branch you are on, and its draft PR targets `develop`. The factory stops if `develop` does not exist. The title is in lowercase kebab case, at most five words. Without an issue, the id is dropped. `<issue id>-<issue title>` is also the OpenSpec change name.
 
 ### Ask about it
 

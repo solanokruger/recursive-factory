@@ -19,7 +19,10 @@ flowchart TD
   D -- no --> E[Fix the gate command, or report the broken baseline]
   E --> D
   D -- yes --> F[List the templates left to write]
-  F --> G[Report to the developer]
+  F --> V{develop exists?}
+  V -- no --> W[Warn: bug and feature stop at preflight]
+  V --> G[Report to the developer]
+  W --> G
 ```
 
 1. **Fill `factory/config.json`** with real values. Read the repository first, and ask the developer only for what it cannot tell you.
@@ -33,5 +36,6 @@ flowchart TD
    - **protected**: paths no agent may change. Keep the defaults (`factory/` and `.claude/` among them, so no branch edits the checks it is judged by), and add the project's own: auth, payments, infrastructure, and migrations that need a DBA.
 2. **Check.** Run `factory check` until it passes. It validates the config, every factory agent, and every workflow.
 3. **Gates.** Run `factory gates`. Every gate must pass on the current code. A gate that fails here blocks every workflow, so fix the command, or report the broken baseline to the developer.
-4. **Templates.** `factory check` warns for every skill in `.claude/skills/` still shipped as a template. List them, and say which agent uses each one. Writing them is the developer's job.
-5. **Report** the final `factory/config.json`, the gates output, and the template list.
+4. **develop.** Bug and feature branches are created from `develop`. Check that it exists: `git rev-parse --verify develop`, or `git ls-remote --heads origin develop` when there is a remote. If it does not, tell the developer to create it, because every bug and feature run stops at preflight without it. Never create it yourself.
+5. **Templates.** `factory check` warns for every skill in `.claude/skills/` still shipped as a template. List them, and say which agent uses each one. Writing them is the developer's job.
+6. **Report** the final `factory/config.json`, the gates output, whether `develop` exists, and the template list.
