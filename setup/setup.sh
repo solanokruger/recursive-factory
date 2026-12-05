@@ -129,6 +129,20 @@ if [ "$SKIP_FACTORY" = 0 ]; then
     cp -R "$FACTORY/$p" "$PROJECT/$p"
     echo "updated $p"
   done
+  # The board connector, an MCP server for the issue board. The server and the shipped adapters are replaced;
+  # an adapter you wrote for another board stays.
+  mkdir -p "$PROJECT/.claude/mcp"
+  cp -R "$FACTORY/.claude/mcp/." "$PROJECT/.claude/mcp/"
+  echo "updated .claude/mcp (adapters you wrote are kept)"
+  node -e '
+    const fs = require("fs"), [mcpFile] = process.argv.slice(1);
+    const read = (f) => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {});
+    const write = (f, v) => fs.writeFileSync(f, JSON.stringify(v, null, 2) + "\n");
+    const server = { type: "stdio", command: "node", args: ["${CLAUDE_PROJECT_DIR:-.}/.claude/mcp/board/server.mjs"] };
+    const mcp = read(mcpFile);
+    mcp.mcpServers ??= {};
+    if (JSON.stringify(mcp.mcpServers.board) !== JSON.stringify(server)) { mcp.mcpServers.board = server; write(mcpFile, mcp); console.log("registered the board MCP server in .mcp.json"); }
+  ' "$PROJECT/.mcp.json"
   # Yours once copied: agent models, convention and contract templates, and config. A rerun never overwrites them.
   cd "$FACTORY"
   for p in factory/config.json .claude/agents/*.md .claude/skills/*/; do
@@ -175,6 +189,20 @@ if [ "$SKIP_FACTORY" = 0 ]; then
   for ignore in /factory/work/; do
     grep -qxF "$ignore" "$PROJECT/.gitignore" 2>/dev/null || { printf '%s\n' "$ignore" >> "$PROJECT/.gitignore"; echo "added $ignore to .gitignore"; }
   done
+  # Connections and credentials live in the project's .env, described by .env.example. The board server reads .env
+  # in its own process, so agents never need to: Read on it is denied, and git ignores it.
+  if [ ! -f "$PROJECT/.env.example" ]; then
+    cp "$FACTORY/.env.example" "$PROJECT/.env.example"; echo "added   .env.example"
+  elif ! grep -q "^GITHUB_TOKEN=" "$PROJECT/.env.example"; then
+    { printf '\n'; cat "$FACTORY/.env.example"; } >> "$PROJECT/.env.example"; echo "added the factory's variables to .env.example"
+  fi
+  git -C "$PROJECT" check-ignore -q .env 2>/dev/null || { printf '/.env\n' >> "$PROJECT/.gitignore"; echo "added /.env to .gitignore"; }
+  node -e '
+    const fs = require("fs"), [file, rule] = process.argv.slice(1);
+    const s = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+    s.permissions ??= {}; s.permissions.deny ??= [];
+    if (!s.permissions.deny.includes(rule)) { s.permissions.deny.push(rule); fs.writeFileSync(file, JSON.stringify(s, null, 2) + "\n"); console.log(`denied ${rule} to every agent`); }
+  ' "$PROJECT/.claude/settings.json" "Read(./.env)"
   # Agents other than Claude Code read AGENTS.md; Claude Code reads CLAUDE.md.
   notes="$PROJECT/CLAUDE.md"; [ -f "$PROJECT/AGENTS.md" ] && notes="$PROJECT/AGENTS.md"
   if ! grep -qxF "## Software factory" "$notes" 2>/dev/null; then
@@ -191,7 +219,8 @@ cat <<EOF
 In $PROJECT:
   claude                                    accept the trust prompt once, then run /pstack:setup-pstack
   claude --agent dispatcher_agent "setup"   fill factory/config.json and prove every gate
-Every factory run starts the same way: claude --agent dispatcher_agent "bug <report>" or "feature <request>".
+Every factory run starts the same way: claude --agent dispatcher_agent "bug <report>", "feature <request>", or "issue <id>".
+"issue <id>" reads the issue through the board MCP server: copy .env.example to .env and set GITHUB_TOKEN, or run gh auth login.
 Work runs on feat/<issue>-<title> or fix/<issue>-<title>, in the folder factory/work/<branch>/: report.html, the evidence,
 spec/, one T001-<title>/ folder per task, and task-registry.html.
 EOF

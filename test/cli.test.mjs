@@ -40,6 +40,15 @@ describe("check", () => {
     assert.equal(factory(dir, "check").code, 0);
   });
 
+  test("a board section needs an adapter with its file in .claude/mcp/board/adapters/", () => {
+    const gates = { build: { run: "node -v" } };
+    assert.match(factory(project({ gates, board: { adapter: "github" } }), "check").out, /board\s+github\s+mcp server ok/);
+    const missing = factory(project({ gates, board: { adapter: "jira" } }), "check");
+    assert.equal(missing.code, 2);
+    assert.match(missing.out, /no \.claude\/mcp\/board\/adapters\/jira\.mjs/);
+    assert.match(factory(project({ gates, board: { repo: "a/b" } }), "check").out, /board\.adapter: required adapter name/);
+  });
+
   test("lists every problem in an invalid config", () => {
     const dir = project({ name: "", gates: { smoke: { run: "x", needsApp: true } } });
     const r = factory(dir, "check");

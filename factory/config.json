@@ -13,6 +13,10 @@
       "rules": "docs/frontend-rules.md"
     }
   },
+  "board": {
+    "adapter": "github",
+    "types": { "bug": ["bug"], "feature": ["enhancement", "feature"] }
+  },
   "protected": ["factory/", ".claude/", ".github/workflows/", "**/*.env", "**/.env*"],
   "app": {
     "start": "command that starts the app",
